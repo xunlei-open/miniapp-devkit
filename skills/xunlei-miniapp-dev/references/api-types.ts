@@ -1032,6 +1032,11 @@ export interface XunleiHost {
 export interface Xunlei {
   /** 微应用信息（只读）。 */
   info: XunleiInfo
+  /**
+   * 发起受 manifest `network` 权限约束的 HTTP(S) 请求。
+   * @since 迅雷客户端 >= 25.1.70
+   */
+  request: typeof globalThis.fetch
   /** 日志接口。 */
   logger: XunleiLogger
   /** 设置接口。 */
