@@ -1033,7 +1033,7 @@ export interface Xunlei {
   /** 微应用信息（只读）。 */
   info: XunleiInfo
   /**
-   * 发起受 manifest `network` 权限约束的 HTTP(S) 请求。
+   * 原生网络请求功能，适用于微应用浏览器运行时的内置网络请求能力无法满足需求的场景。
    * @since 迅雷客户端 >= 25.1.70
    */
   request: typeof globalThis.fetch

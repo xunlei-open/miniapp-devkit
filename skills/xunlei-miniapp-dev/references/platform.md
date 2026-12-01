@@ -79,6 +79,22 @@ async function createDownload(url: string) {
 
 静态 JS、CSS、字体、图片、媒体随包构建，不能用远程 CDN 或 iframe 绕过限制。动态图片可在允许的数据请求后转成浏览器 Blob URL 展示并及时释放，但这不会启用浏览器原生下载。
 
+### 网络请求与 Fetch 适配
+
+浏览器的 Fetch 和 AJAX（`XMLHttpRequest`）受 WebView 的网络规则约束，例如部分请求头无法自定义。需要通过宿主发起 HTTP(S) 请求时，可在微应用主页面或事件脚本中使用原生网络请求模块 `xunlei.request`。首跳和每次重定向都受 manifest 的 `network` 权限和 `network.urls` 约束。读取包内资源使用浏览器 `fetch`。
+
+`xunlei.request` 的 TypeScript 签名与 `typeof globalThis.fetch` 完全一致。第三方库提供自定义 Fetch 选项时，可以直接传入 `xunlei.request`。使用 Axios 时，选择 Fetch adapter，并在 `env.fetch` 中传入该函数。
+
+```ts
+import axios from 'axios'
+
+const client = axios.create({
+  adapter: 'fetch',
+  env: { fetch: xunlei.request },
+})
+const { data } = await client.get('https://api.example.com/items')
+```
+
 ## 存储和设置
 
 `await storage.get(key)` 得到字符串，缺失时为 `''`；对象自行 JSON 序列化。`settings` 是按 `manifest.settings[].name` 注入的只读快照，未配置时可能为 `undefined`；设置 UI 由宿主生成，赋值不能更新持久化设置。
@@ -186,7 +202,26 @@ async function readPageTitle(url: string) {
 }
 ```
 
-execute 函数在目标页面执行，不依赖外部闭包，所需参数显式传入。目标页面没有 xunlei，Cookie 与微应用页面隔离。waitForSelector 超时返回 false，waitForFunction 超时返回 null，必须检查结果；用完主动关闭。
+目标页面的 Cookie 与微应用页面隔离。`waitForSelector()` 超时返回 `false`，`waitForFunction()` 超时返回 `null`，调用方应检查结果，用完后关闭页面。
+
+### 在辅助 WebView 中执行异步函数
+
+脚手架默认以 `es2015` 为构建目标，而 `async/await` 是 ES2017 语法。生产构建会把直接写在源码里的异步函数降级，产物可能引用 `__async` 等编译辅助函数。`page.execute()` 和 `page.waitForFunction()` 只把函数源码和显式参数送到目标页面。编译辅助函数留在原 bundle 中，目标页面访问这些引用时会抛出 `ReferenceError`。
+
+**使用脚手架默认配置时，凡是交给这两个 API 执行的函数包含 `async/await`，都必须把自包含的函数表达式写成字符串。** 目标 WebView 直接解析字符串中的 JavaScript。动态数据通过参数传入。
+
+```ts
+const data = await page.execute(
+  `(async (url) => {
+    const response = await fetch(url)
+    if (!response.ok) throw new Error('HTTP ' + response.status)
+    return response.json()
+  })`,
+  apiUrl,
+)
+```
+
+函数可引用函数内声明、显式参数和目标页面已有的全局对象。需要 npm 依赖或 Node 垫片时，先用 Vite 的 IIFE 库模式将它们打进自包含脚本，再将脚本作为可执行表达式传入。`?raw` 只读取文件文本，依赖需要先打包。用生产构建产物在目标客户端验证页面脚本。
 
 ## 文件关联与打开参数
 
