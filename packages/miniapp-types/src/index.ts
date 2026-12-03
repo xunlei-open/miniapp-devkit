@@ -5,7 +5,7 @@ export interface MiniappManifest {
   /** 清单格式版本,默认为 1 */
   manifest_version?: 1
   /**
-   * 普通 ZIP 安装使用的微应用标识，由 32 个小写 Base32hex 字符（0–9、a–v）组成。
+   * ZIP 安装包可指定使用的微应用标识，由 32 个小写 Base32hex 字符（0–9、a–v）组成。
    * @since 迅雷客户端 >= 25.1.70
    */
   id?: string

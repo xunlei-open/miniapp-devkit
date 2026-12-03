@@ -1,4 +1,5 @@
 import { parseArgs } from 'node:util'
+import { generateManifestId } from '../../../shared/manifest-id.js'
 import { packageMiniapp } from './package.js'
 import { buildMiniapp, devMiniapp, validateBuiltMiniapp } from './vite.js'
 
@@ -10,6 +11,7 @@ Usage:
   xunlei-miniapp build [root] [options]
   xunlei-miniapp package [root] [options]
   xunlei-miniapp validate [root]
+  xunlei-miniapp generate-id       Print a new manifest.id
 
 Options:
   --mode <mode>      Set the Vite mode
@@ -49,6 +51,10 @@ async function main(): Promise<void> {
 
   const knownCommands = new Set(['dev', 'build', 'package', 'validate'])
   const first = positionals[0]
+  if (first === 'generate-id') {
+    console.log(generateManifestId())
+    return
+  }
   const command = first && knownCommands.has(first) ? first : 'dev'
   const root = command === 'dev' && first !== 'dev' ? first : positionals[1]
 

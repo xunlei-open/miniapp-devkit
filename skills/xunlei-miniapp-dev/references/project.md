@@ -46,6 +46,8 @@ export default defineConfig({
 
 完整字段见 [类型参考](api-types.ts) 中的 `MiniappManifest`。
 
+脚手架会为新项目生成 `manifest.id`。手动补填 ID 或复制项目开发另一款微应用时，运行 `npm exec -- xunlei-miniapp generate-id`，将输出填入根目录 `manifest.json` 的 `id` 字段。同一微应用发布新版本时沿用已有 ID。
+
 下面是创建下载任务的最小页面清单，按需求替换名称与文案：
 
 ```json
