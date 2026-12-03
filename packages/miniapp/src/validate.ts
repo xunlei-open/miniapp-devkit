@@ -72,6 +72,9 @@ export async function readMiniappManifest(manifestPath: string): Promise<Miniapp
   }
 
   const manifest = value as MiniappManifest
+  if (manifest.id !== undefined && (typeof manifest.id !== 'string' || !/^[0-9a-v]{32}$/.test(manifest.id))) {
+    throw new Error('manifest.id must contain exactly 32 lowercase Base32hex characters (0-9, a-v)')
+  }
   assertNonEmptyString(manifest.name, 'name')
   assertNonEmptyString(manifest.title, 'title')
   assertNonEmptyString(manifest.version, 'version')

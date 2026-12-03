@@ -62,6 +62,7 @@ test('builds with nested Vite config and validates the output', async () => {
   expect(result.outDir).toBe(join(root, 'output'))
   const validation = await validateMiniappDirectory(result.outDir)
   expect(validation.files).toContain('manifest.json')
+  expect(validation.manifest.id).toBeUndefined()
   expect(validation.files).toContain('index.html')
   expect(validation.files).toContain('icon.png')
   expect(await readFile(join(result.outDir, 'manifest.json'), 'utf8')).toContain('test-miniapp')
@@ -76,6 +77,33 @@ test('preserves entry file associations through the production build', async () 
   const result = await buildMiniapp({ root })
   const builtManifest = JSON.parse(await readFile(join(result.outDir, 'manifest.json'), 'utf8'))
   expect(builtManifest.entry).toEqual(manifest.entry)
+})
+
+test('preserves the declared id across repeated ZIP builds', async () => {
+  const root = await createProject()
+  const manifestPath = join(root, 'manifest.json')
+  const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
+  const id = '0123456789abcdefghijklmnopqrstuv'
+  await writeFile(manifestPath, JSON.stringify({ ...manifest, id }))
+  for (let i = 0; i < 2; i++) {
+    const { outFile } = await packageMiniapp({ root })
+    const content =
+      process.platform === 'win32'
+        ? execFileSync('tar', ['-xOf', outFile, 'manifest.json'], { encoding: 'utf8' })
+        : execFileSync('unzip', ['-p', outFile, 'manifest.json'], { encoding: 'utf8' })
+    expect(JSON.parse(content).id).toBe(id)
+  }
+})
+
+test('rejects a malformed id when packaging existing output', async () => {
+  const root = await createProject()
+  const { outDir } = await buildMiniapp({ root })
+  const manifestPath = join(outDir, 'manifest.json')
+  const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
+  for (const id of [null, 123, '', 'A'.repeat(32), 'z'.repeat(32), 'a'.repeat(31), 'a'.repeat(32) + '\n']) {
+    await writeFile(manifestPath, JSON.stringify({ ...manifest, id }))
+    await expect(packageMiniapp({ root, build: false })).rejects.toThrow('manifest.id')
+  }
 })
 
 test('builds and packages files at the ZIP root', async () => {

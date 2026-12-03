@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ejs from 'ejs'
@@ -110,6 +111,9 @@ export async function generateProject(options: CreateOptions): Promise<string> {
   }
 
   const context: TemplateContext = {
+    miniappId: BigInt(`0x${randomBytes(20).toString('hex')}`)
+      .toString(32)
+      .padStart(32, '0'),
     projectName: options.projectName,
     packageName: options.packageName,
     packageManager: options.packageManager,

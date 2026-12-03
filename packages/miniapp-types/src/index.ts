@@ -4,6 +4,11 @@
 export interface MiniappManifest {
   /** 清单格式版本,默认为 1 */
   manifest_version?: 1
+  /**
+   * 普通 ZIP 安装使用的微应用标识，由 32 个小写 Base32hex 字符（0–9、a–v）组成。
+   * @since 迅雷客户端 >= 25.1.70
+   */
+  id?: string
   /** 微应用内部名称，仅用于元数据和展示，不参与微应用 ID 生成。 */
   name: string
   /** 面向用户展示的微应用名称。 */
@@ -490,7 +495,7 @@ export type XunleiOnDoneHandler = (ctx: OnDoneContext) => Promise<void> | void
 
 /** 微应用信息（只读）。 */
 export interface XunleiInfo {
-  /** 微应用稳定身份，由本地目录路径或签名公钥派生。 */
+  /** 微应用稳定标识。普通 ZIP 优先使用清单 id，缺省时按 ZIP 路径生成。开发目录按路径生成，签名包按公钥生成。 */
   identity: string
   /** 微应用内部名称，对应清单中的 name 字段。 */
   name: string
