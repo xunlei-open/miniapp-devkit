@@ -1034,6 +1034,20 @@ export interface XunleiHost {
   player: XunleiHostPlayer
 }
 
+/**
+ * 原生网络请求的可选配置，作为 `xunlei.request` 的第三个参数传入。
+ * @since 迅雷客户端 >= 25.1.70
+ */
+export interface NativeRequestOptions {
+  /** 省略或传 `'system'` 时使用系统代理，`'direct'` 表示直连，也可指定 HTTP、HTTPS 或 SOCKS5 代理地址。 */
+  proxy?: 'system' | 'direct' | `http://${string}` | `https://${string}` | `socks5://${string}`
+  /**
+   * 关闭主动请求服务器压缩响应。默认为 `false`。
+   * 关闭后仍可通过 `Accept-Encoding` 指定接受的内容编码。
+   */
+  disableCompression?: boolean
+}
+
 export interface Xunlei {
   /** 微应用信息（只读）。 */
   info: XunleiInfo
@@ -1041,7 +1055,10 @@ export interface Xunlei {
    * 原生网络请求功能，适用于微应用浏览器运行时的内置网络请求能力无法满足需求的场景。
    * @since 迅雷客户端 >= 25.1.70
    */
-  request: typeof globalThis.fetch
+  request: typeof globalThis.fetch &
+    ((
+      ...args: [...Parameters<typeof globalThis.fetch>, options?: NativeRequestOptions]
+    ) => ReturnType<typeof globalThis.fetch>)
   /** 日志接口。 */
   logger: XunleiLogger
   /** 设置接口。 */

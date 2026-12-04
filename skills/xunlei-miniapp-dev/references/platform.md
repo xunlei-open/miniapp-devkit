@@ -83,7 +83,9 @@ async function createDownload(url: string) {
 
 浏览器的 Fetch 和 AJAX（`XMLHttpRequest`）受 WebView 的网络规则约束，例如部分请求头无法自定义。需要通过宿主发起 HTTP(S) 请求时，可在微应用主页面或事件脚本中使用原生网络请求模块 `xunlei.request`。首跳和每次重定向都受 manifest 的 `network` 权限和 `network.urls` 约束。读取包内资源使用浏览器 `fetch`。
 
-`xunlei.request` 的 TypeScript 签名与 `typeof globalThis.fetch` 完全一致。第三方库提供自定义 Fetch 选项时，可以直接传入 `xunlei.request`。使用 Axios 时，选择 Fetch adapter，并在 `env.fetch` 中传入该函数。
+`xunlei.request` 兼容标准 Fetch 调用，第三方库提供自定义 Fetch 选项时可以直接传入。使用 Axios 时，选择 Fetch adapter，并在 `env.fetch` 中传入该函数。可选的第三个参数用于原生请求配置。例如，调用 `xunlei.request(url, undefined, { disableCompression: true })` 可关闭主动请求服务器压缩响应。
+
+第三个参数的 `proxy` 默认使用系统代理，也可选 `"direct"` 或指定 HTTP、HTTPS、SOCKS5 代理 URL。`network.urls` 只匹配请求目标和重定向目标。
 
 ```ts
 import axios from 'axios'
