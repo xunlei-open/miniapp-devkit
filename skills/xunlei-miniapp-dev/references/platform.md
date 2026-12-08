@@ -25,6 +25,8 @@ async function createDownload(url: string) {
 - 任务组目录由 `opts.path` 和 `name` 组成。子任务的 `opts.path` 相对于组目录，未指定时直接保存到组目录，不允许使用盘符或 `..` 路径段。
 - 路径分隔符由宿主统一处理。
 
+读取 `tasks.detail()` 时，文件名取 `file.name`，普通单文件任务通过 `opts.name` 指定的保存名也会体现在这里。组内相对路径依次拼接 `child.meta.opts.path`、`file.path` 和 `file.name`，跳过空目录（例如 `b`、`""`、`new.png` 拼成 `b/new.png`）。
+
 ## 权限与接口
 
 | 能力                                              | 权限                | 关键行为                                                         |
