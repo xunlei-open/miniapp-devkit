@@ -2,7 +2,7 @@
 
 ## 创建工程
 
-环境要求 Node.js 22.18+，宿主验证使用支持微应用的 Windows 迅雷客户端。在用户指定的父目录执行，将名称和技术栈替换为实际选择：
+环境要求 Node.js 22.18+，宿主验证使用当前系统上支持微应用的迅雷客户端。在用户指定的父目录执行，将名称和技术栈替换为实际选择：
 
 ```bash
 npx @xunlei-open/create-miniapp@latest my-miniapp --yes --framework vue --variant typescript --package-manager npm --no-install
@@ -83,6 +83,8 @@ npm run dev
 ```
 
 开发完成后默认启动服务并确认就绪，已有服务可用时复用；保持服务运行，提供实际输出目录的完整路径，在迅雷「微应用 → 管理 → 加载本地应用」中选择该目录，默认 `dist`。页面支持 HMR；清单变更需重启服务并重载应用，事件或图标若有宿主缓存也需重载。
+
+分析宿主中的实际行为时，按[日志调试与分析](debugging.md)使用 `xunlei.logger` 打点；Agent 根据当前系统找到对应客户端的日志，读取本次复现记录，再据此定位和验证修复。
 
 开发与生产输出隔离：`dev.outDir` 默认 `dist`，`vite.build.outDir` 默认 `output`，`package.outDir` 默认 `output`。开发目录与生产目录不能相同或互相包含。使用这些隔离目录时，可以保持 dev 运行并执行 build/package。已有旧版 devkit 若仍将开发和构建写入同一目录，不要在开发会话中执行会覆盖该目录的 build、package 或组合验证脚本；先用类型检查、相关测试和宿主调试验证。
 

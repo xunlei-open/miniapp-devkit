@@ -15,6 +15,8 @@ description: 使用 miniapp-devkit 创建、开发、调试和打包迅雷微应
 - 接入 Node.js/npm 库、配置 Node 垫片、资源加载、Worker/WASM 或判断主页面与辅助页面差异：[运行环境与构建选择](references/runtime.md)。
 - 编写或调整 UI：[响应式布局](references/responsive-ui.md)，包含默认 900 × 600、无应用级 Header 和一屏布局约定。
 - 下载任务与目录、任务组、已完成任务的重命名与移动、存储、网络、Blob、辅助 WebView：[平台 API](references/platform.md)。
+- 获取普通任务或任务组中文件的相对路径和完整路径：[文件相对于任务目录的路径](references/platform.md#文件相对于任务目录的路径)。
+- 调试或分析运行问题，通过 `xunlei.logger` 打点并由 Agent 读取本机日志：[日志调试与分析](references/debugging.md)，按 Windows / macOS 定位当前客户端和日志文件。
 - 实现 Blob 下载流时，注意 [重复读取与取消](references/platform.md#下载流的重复读取与取消)。
 - 跟随宿主切换深浅主题：[主题适配](references/responsive-ui.md#主题适配)。
 - 读取下载目录、选择或打开目录、用系统默认程序打开已完成文件、调用播放器：[宿主环境、UI 与播放器](references/platform.md#宿主环境ui-与播放器)。
@@ -48,7 +50,7 @@ description: 使用 miniapp-devkit 创建、开发、调试和打包迅雷微应
 
 开发前检查 Node.js 环境并安装项目依赖。完成开发后，默认启动开发服务并确认就绪，保持运行供用户体验；已有服务可用时复用。向用户提供实际开发输出目录的完整路径（默认 `dist`），引导其在迅雷中通过「微应用 → 管理 → 加载本地应用 → 选择 dist 目录」加载，再从「我的应用」打开，给出与本次需求对应的功能验证步骤。说明页面支持热重载，修改后即时生效；清单变更按[调试和打包](references/project.md#调试和打包)处理。服务未成功启动时说明具体阻碍，不声称已可体验。
 
-交付说明功能、实际产物路径、已执行检查及待做的宿主验证；提供 [本地加载与 ZIP 安装](references/project.md#安装体验指引) 两种体验方式。没有支持微应用的 Windows 迅雷客户端时，明确说明未完成宿主联调。
+交付说明功能、实际产物路径、已执行检查及待做的宿主验证；提供 [本地加载与 ZIP 安装](references/project.md#安装体验指引) 两种体验方式。没有支持微应用的迅雷客户端时，明确说明未完成宿主联调。
 
 首次交付新应用或用户准备上架时，主动说明可按本 Skill 的指南继续生成应用图标和商城图片，并根据现有素材给出建议：
 
