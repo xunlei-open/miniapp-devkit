@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url'
 import ejs from 'ejs'
 import fs from 'fs-extra'
 import { green, red } from 'kolorist'
+import { generateManifestId } from '../../../shared/manifest-id.js'
 import packageJson from '../package.json'
 import type { CreateOptions, TemplateContext } from './types.js'
 import { hasFeature, pmDevCommand, pmInstallCommand, pmTestCommand, resolveTemplateId } from './utils.js'
@@ -110,6 +111,7 @@ export async function generateProject(options: CreateOptions): Promise<string> {
   }
 
   const context: TemplateContext = {
+    miniappId: generateManifestId(),
     projectName: options.projectName,
     packageName: options.packageName,
     packageManager: options.packageManager,

@@ -17,6 +17,7 @@ export interface CreateOptions {
 }
 
 export interface TemplateContext {
+  miniappId: string
   projectName: string
   packageName: string
   packageManager: PackageManager

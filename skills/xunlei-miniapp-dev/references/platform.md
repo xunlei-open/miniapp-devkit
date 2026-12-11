@@ -25,6 +25,29 @@ async function createDownload(url: string) {
 - 任务组目录由 `opts.path` 和 `name` 组成。子任务的 `opts.path` 相对于组目录，未指定时直接保存到组目录，不允许使用盘符或 `..` 路径段。
 - 路径分隔符由宿主统一处理。
 
+
+### 文件相对于任务目录的路径
+
+以下假设示例文件存在。`join` 表示工程中的路径拼接工具，按宿主系统处理分隔符并跳过空目录段。
+
+```ts
+const task = await xunlei.tasks.detail({ id })
+
+if (task.type === 'group') {
+  const subtask = task.children[0]
+  const file = subtask.meta.res.files[0]
+  const relativePath = join(subtask.meta.opts.path, file.path, file.name) // encoding\tests\test.json
+  const fullPath = join(task.opts.path, relativePath) // D:\下载\模型\encoding\tests\test.json
+} else {
+  const file = task.meta.res.files[0]
+  const relativePath = join(file.path, file.name) // ubuntu.iso
+  const fullPath = join(task.meta.opts.path, relativePath) // D:\下载\ubuntu.iso
+}
+```
+
+使用详情返回的路径，不额外拼任务名；参与拼接的相对目录都为空时，相对路径就是文件名。
+
+
 ## 权限与接口
 
 | 能力                                              | 权限                | 关键行为                                                         |
@@ -34,6 +57,8 @@ async function createDownload(url: string) {
 | `tasks.list({ offset?, limit?, status?, sort? })` | `tasks.list`        | 返回 `{ ids, total }`，不是任务数组                              |
 | `tasks.detail({ id })`                            | `tasks.detail`      | 返回 `Task \| TaskGroup`                                         |
 | `tasks.update({ id, req: { labels } })`           | `tasks.update`      | 当前只支持更新标签                                               |
+| `tasks.rename({ id, name })`                      | `tasks.update`      | 更名已完成任务及磁盘文件或根目录，返回最新详情                   |
+| `tasks.move({ id, path })`                        | `tasks.update`      | 移动已完成的独立任务或整个任务组，返回最新详情                   |
 | `tasks.delete({ id, deleteFiles? })`              | `tasks.delete`      | deleteFiles 默认 false                                           |
 | `tasks.file.access({ taskId, fileIndex })`        | `tasks.file.access` | 返回只读临时 URL                                                 |
 | `runtime.blob.*`                                  | `blob`              | 用于下载时还需 tasks.create                                      |
@@ -51,7 +76,10 @@ async function createDownload(url: string) {
 ### 任务操作
 
 - `tasks.update` 仅支持更新 `req.labels`。
+- `tasks.rename` 仅用于已完成任务，同时修改对应磁盘文件或根目录。`id` 可为普通任务、任务组或组内子任务；`name` 是单个文件名或目录名，不接受路径，保留合法空格。BT 多文件任务仅修改根目录名，不支持传 `fileIndex` 更名子文件。与任务标签修改共用 `tasks.update` 权限。
+- `tasks.move` 仅用于已完成的独立任务或整个任务组，不接受组内子任务或 BT 子文件索引。`path` 是非空绝对路径的目标父目录，任务名称保持不变；不要套用创建任务时的相对路径规则。与任务标签修改共用 `tasks.update` 权限。页面可通过 `host.ui.pickDirectory()` 获取目标目录，取消时不发起移动。
 - 按 `detail.type` 区分任务：单任务读取 `meta`、`protocol`，任务组读取 `children`。
+- `tasks.rename` 和 `tasks.move` 均返回 `TaskDetailResult`（`Task | TaskGroup`），同样按 `type` 收窄，并使用返回的最新详情更新页面中的名称、路径和子任务。
 - 页面维护分页参数 `offset` / `limit`。
 - `deleteFiles` 仅用于明确要求同时删除文件的功能，不默认打开。文件访问 URL 即取即用，不持久化。
 
@@ -73,6 +101,24 @@ async function createDownload(url: string) {
 只声明实际请求范围。`network.urls` 支持 `<scheme>://<host>/<path>` 及省略路径的写法，如 `https://*`；`*://` 覆盖任意协议，包括 WS/WSS。`<all_urls>` 和 `<scheme>:*` 仅用于事件匹配，不会授予网络访问权限。仅声明 network 权限或 URL 规则、规则为空或无效、请求未命中时，直接网络请求均被拒绝。任务下载地址、辅助 WebView 不受该白名单约束，不要仅因下载域名就增加 network。
 
 静态 JS、CSS、字体、图片、媒体随包构建，不能用远程 CDN 或 iframe 绕过限制。动态图片可在允许的数据请求后转成浏览器 Blob URL 展示并及时释放，但这不会启用浏览器原生下载。
+
+### 网络请求与 Fetch 适配
+
+浏览器的 Fetch 和 AJAX（`XMLHttpRequest`）受 WebView 的网络规则约束，例如部分请求头无法自定义。需要通过宿主发起 HTTP(S) 请求时，可在微应用主页面或事件脚本中使用原生网络请求模块 `xunlei.request`。首跳和每次重定向都受 manifest 的 `network` 权限和 `network.urls` 约束。读取包内资源使用浏览器 `fetch`。
+
+`xunlei.request` 兼容标准 Fetch 调用，第三方库提供自定义 Fetch 选项时可以直接传入。使用 Axios 时，选择 Fetch adapter，并在 `env.fetch` 中传入该函数。可选的第三个参数用于原生请求配置。例如，调用 `xunlei.request(url, undefined, { disableCompression: true })` 可关闭主动请求服务器压缩响应。
+
+第三个参数的 `proxy` 默认使用系统代理，也可选 `"direct"` 或指定 HTTP、HTTPS、SOCKS5 代理 URL。`network.urls` 只匹配请求目标和重定向目标。
+
+```ts
+import axios from 'axios'
+
+const client = axios.create({
+  adapter: 'fetch',
+  env: { fetch: xunlei.request },
+})
+const { data } = await client.get('https://api.example.com/items')
+```
 
 ## 存储和设置
 
@@ -96,6 +142,31 @@ await xunlei.host.ui.openTaskList({ taskId: task.id })
 ```
 
 `pickDirectory` 用户取消时返回 `null`，不抛错，不要用 try/catch 区分取消；错误处理只留给真错误。`openTaskList` 的 `taskId` 不存在或列表中不可见时仅跳转、不高亮，不报错。
+
+`host.ui.openDirectory({ path, selectFileName? })` 在系统文件管理器中打开已存在的目录，返回 `Promise<void>`，仅页面可用。`path` 须为非空绝对文件系统路径，不能包含 NUL 字符，也不接受 URL。省略 `selectFileName` 时仅打开目录，系统打开失败时 reject；提供时，按名称选中 `path` 目录下的普通文件。文件名保留原始名称及扩展名，须为非空字符串，不能是 `.` 或 `..`，不能包含 `/`、`\`、`:` 或 NUL 字符，不接受完整路径或子目录路径。选中文件不存在时仅打开目录，不选中任何文件；目录不存在、目录或文件不可访问或类型不符时 reject。
+
+选中文件时，Promise 完成仅表示已完成校验并调用系统定位，不保证文件管理器已打开并选中。文件选中能力要求运行时与宿主同步更新，仅升级类型包不能使旧宿主支持新参数。打开任务目录应使用任务详情提供的实际保存路径，不能用当前默认下载目录替代。
+
+```ts
+const selected = await xunlei.host.ui.pickDirectory()
+if (selected) {
+  await xunlei.host.ui.openDirectory({ path: selected.path })
+}
+
+// 打开目录并选中指定文件。
+await xunlei.host.ui.openDirectory({
+  path: 'D:\\Downloads',
+  selectFileName: 'example.zip',
+})
+```
+
+`host.ui.openTaskFile({ taskId, fileIndex })` 用系统默认程序打开指定的已完成下载文件，仅页面可用，无需声明权限。`taskId` 为文件所属任务 ID；任务组中的文件使用对应子任务 ID。`fileIndex` 必填，是该任务 `meta.res.files` 数组中从 0 开始的下标；展示时若过滤或排序文件，仍传原数组下标。
+
+```ts
+await xunlei.host.ui.openTaskFile({ taskId: task.id, fileIndex: 0 })
+```
+
+返回的 `Promise<void>` 在系统接受打开请求后完成，不代表文件已被查看；文件未完成、不存在、无法访问或宿主不支持该能力时 reject。需要在应用内读取文件内容时使用 `tasks.file.access` 并声明其权限；使用迅雷内嵌播放器播放音视频时使用下述 `host.player.play`。
 
 `host.player.play(...)` 使用迅雷内嵌播放器，支持播放下载任务中的音视频和音视频资源链接，通过 `source` 指定播放来源。返回的 `Promise<void>` 在播放请求被接受时完成，此时媒体可能仍在加载。目标不存在或不支持播放时，Promise 拒绝，不会打开文件、目录或系统关联程序。
 
@@ -156,4 +227,63 @@ async function readPageTitle(url: string) {
 }
 ```
 
-execute 函数在目标页面执行，不依赖外部闭包，所需参数显式传入。目标页面没有 xunlei，Cookie 与微应用页面隔离。waitForSelector 超时返回 false，waitForFunction 超时返回 null，必须检查结果；用完主动关闭。
+目标页面的 Cookie 与微应用页面隔离。`waitForSelector()` 超时返回 `false`，`waitForFunction()` 超时返回 `null`，调用方应检查结果，用完后关闭页面。
+
+### 在辅助 WebView 中执行异步函数
+
+脚手架默认以 `es2015` 为构建目标，而 `async/await` 是 ES2017 语法。生产构建会把直接写在源码里的异步函数降级，产物可能引用 `__async` 等编译辅助函数。`page.execute()` 和 `page.waitForFunction()` 只把函数源码和显式参数送到目标页面。编译辅助函数留在原 bundle 中，目标页面访问这些引用时会抛出 `ReferenceError`。
+
+**使用脚手架默认配置时，凡是交给这两个 API 执行的函数包含 `async/await`，都必须把自包含的函数表达式写成字符串。** 目标 WebView 直接解析字符串中的 JavaScript。动态数据通过参数传入。
+
+```ts
+const data = await page.execute(
+  `(async (url) => {
+    const response = await fetch(url)
+    if (!response.ok) throw new Error('HTTP ' + response.status)
+    return response.json()
+  })`,
+  apiUrl,
+)
+```
+
+函数可引用函数内声明、显式参数和目标页面已有的全局对象。需要 npm 依赖或 Node 垫片时，先用 Vite 的 IIFE 库模式将它们打进自包含脚本，再将脚本作为可执行表达式传入。`?raw` 只读取文件文本，依赖需要先打包。用生产构建产物在目标客户端验证页面脚本。
+
+## 文件关联与打开参数
+
+例如，制作一个视频播放器，希望用户能在迅雷任务文件的“打开方式”中选择它来打开 `.mp4` 视频，可以在 `manifest.json` 中声明关联后缀：
+
+```json
+{
+  "entry": {
+    "url": "index.html",
+    "file_associations": [".mp4"]
+  }
+}
+```
+
+后缀必须带前导点，支持复合后缀，不接受空白、路径分隔符或 `*`、`?` 通配符。运行时转为小写并去重。未声明或空列表表示不参与文件“打开方式”候选匹配，仍可普通打开。非空列表仅支持 `miniapp` 页面入口，`in_app_webview` 不支持。
+
+用户首次用该播放器打开视频时，页面通过 `getArgs()` 获取任务文件参数并加载视频；播放器已经打开时，再选择另一个 `.mp4` 文件，通过 `onNewArgs` 接收新参数并切换视频。同样，图片查看器可以关联 `.jpg`、`.png`，压缩包工具可以关联 `.zip`、`.tar.gz`；只声明应用实际支持处理的格式。
+
+以微应用页面是否已创建区分打开参数的处理方式，两种场景都需要接入：
+
+- **冷启动**：宿主创建页面，页面初始化时调用 `await xunlei.runtime.getArgs()` 获取初始参数。普通打开返回 `{}`；从任务文件打开时返回 `{ from: 'task', taskId, fileIndex }`。
+- **再次唤起**：宿主向已有页面交付新的打开参数，通过 `await xunlei.runtime.onNewArgs(handler)` 订阅。此接口不回放初始参数，后续参数也不会覆盖 `getArgs()` 的结果。普通无参唤起或仅切回页面不会触发通知，不能用作通用的页面显示或恢复事件。
+
+```ts
+import type { MiniappArgs } from '@xunlei-open/miniapp-types'
+
+async function handleArgs(args: MiniappArgs) {
+  if (args.from === 'task') {
+    // 用 args.taskId 和 args.fileIndex 定位任务文件，交给应用的文件处理逻辑。
+  }
+}
+
+// 冷启动：处理当前页面的初始参数。
+await handleArgs(await xunlei.runtime.getArgs())
+// 再次唤起：处理已有页面后续收到的打开参数。
+const unsubscribe = await xunlei.runtime.onNewArgs(handleArgs)
+// 页面业务不再接收参数时调用 unsubscribe()。
+```
+
+`taskId` 在任务组内指向对应子任务；`fileIndex` 是该任务 `meta.res.files` 数组中从 0 开始的下标。文件关联和打开参数不会授予文件内容访问权限；读取文件仍需声明 `tasks.file.access` 并调用 `xunlei.tasks.file.access({ taskId, fileIndex })` 获取只读临时 URL。宿主不等待 `onNewArgs` 回调中的异步业务完成，应用按需管理处理中状态和错误反馈。

@@ -8,6 +8,11 @@
 export interface MiniappManifest {
   /** 清单格式版本,默认为 1 */
   manifest_version?: 1
+  /**
+   * ZIP 安装包可指定使用的微应用标识，由 32 个小写 Base32hex 字符（0–9、a–v）组成。
+   * @since 迅雷客户端 >= 25.1.70
+   */
+  id?: string
   /** 微应用内部名称，仅用于元数据和展示，不参与微应用 ID 生成。 */
   name: string
   /** 面向用户展示的微应用名称。 */
@@ -47,7 +52,15 @@ export type MiniappPermission =
   | 'tasks.update'
   | 'tasks.delete'
   | 'blob'
+  /**
+   * 允许页面读取剪贴板内容。
+   * @since 迅雷客户端 >= 25.1.44
+   */
   | 'clipboard.read'
+  /**
+   * 允许页面写入剪贴板内容。
+   * @since 迅雷客户端 >= 25.1.44
+   */
   | 'clipboard.write'
   | 'webview'
 
@@ -64,6 +77,11 @@ export interface MiniappEntryManifest {
   type?: MiniappEntryType
   /** 微应用页面（miniapp）使用包内相对地址；内嵌网页（in_app_webview）使用完整的 HTTP 或 HTTPS 地址。 */
   url: string
+  /**
+   * 关联到此入口的文件后缀，如 .jpg、.tar.gz；忽略大小写，默认 []。非空列表仅支持 miniapp 入口。
+   * @since 迅雷客户端 >= 25.1.70
+   */
+  file_associations?: string[]
 }
 
 export interface MiniappRepositoryManifest {
@@ -118,7 +136,10 @@ export type Protocol = 'http' | 'bt' | 'ed2k'
 
 export type TaskStatus = 'ready' | 'running' | 'pause' | 'wait' | 'error' | 'done'
 
-/** 文件下载状态：running 下载中，wait 等待下载，error 下载出错，done 下载完成。 */
+/**
+ * 文件下载状态：running 下载中，wait 等待下载，error 下载出错，done 下载完成。
+ * @since 迅雷客户端 >= 25.1.44
+ */
 export type TaskFileStatus = Exclude<TaskStatus, 'ready' | 'pause'>
 
 /** 当前迅雷宿主支持的 HTTP 请求头；运行时名称透传，具体适配由宿主负责。 */
@@ -184,9 +205,15 @@ export interface FileInfo {
   path: string
   /** 文件大小，单位为字节。 */
   size: number
-  /** 是否勾选下载。 */
+  /**
+   * 是否勾选下载。
+   * @since 迅雷客户端 >= 25.1.44
+   */
   download: boolean
-  /** 文件当前的下载状态。 */
+  /**
+   * 文件当前的下载状态。
+   * @since 迅雷客户端 >= 25.1.44
+   */
   status: TaskFileStatus
 }
 
@@ -228,7 +255,10 @@ export interface TaskProgress {
   downloaded: number
 }
 
-/** 各下载来源的累计下载量，单位均为字节。 */
+/**
+ * 各下载来源的累计下载量，单位均为字节。
+ * @since 迅雷客户端 >= 25.1.40
+ */
 export interface TaskStats {
   /** 从原始地址下载的大小。 */
   originSize: number
@@ -262,7 +292,10 @@ export interface Task {
   status: TaskStatus
   /** 任务进度。 */
   progress: TaskProgress
-  /** 当前任务的各下载来源统计。 */
+  /**
+   * 当前任务的各下载来源统计。
+   * @since 迅雷客户端 >= 25.1.40
+   */
   stats: TaskStats
   /** 任务总大小，单位为字节。 */
   size: number
@@ -320,9 +353,15 @@ export interface MutateOnErrorTaskGroup extends Omit<TaskGroup, 'children'> {
 export interface TaskCreateInput {
   req: Request
   opts?: Options & {
-    /** 是否创建后台任务，不显示在宿主界面的任务列表中；当前仅 tasks.create 的 HTTP(S) 单任务支持。 */
+    /**
+     * 是否创建后台任务，不显示在宿主界面的任务列表中；当前仅 tasks.create 的 HTTP(S) 单任务支持。
+     * @since 迅雷客户端 >= 25.1.40
+     */
     background?: boolean
-    /** 任务大小，用于预设任务文件大小，单位为字节；当前仅 tasks.create 的 HTTP(S) 单任务支持。*/
+    /**
+     * 任务大小，用于预设任务文件大小，单位为字节；当前仅 tasks.create 的 HTTP(S) 单任务支持。
+     * @since 迅雷客户端 >= 25.1.44
+     */
     size?: number
   }
 }
@@ -367,6 +406,28 @@ export interface TaskUpdateInput {
     /** 替换任务请求的标签。 */
     labels?: { [key: string]: string }
   }
+}
+
+/**
+ * 已完成任务更名，同时修改对应的磁盘文件或根目录。
+ * @since 迅雷客户端 >= 25.1.60
+ */
+export interface TaskRenameInput {
+  /** 普通任务、任务组或组内子任务的 ID；不接受 BT 子文件索引。 */
+  id: string
+  /** 新文件名或目录名，不接受路径，保留合法空格。 */
+  name: string
+}
+
+/**
+ * 移动已完成的独立任务或整个任务组。
+ * @since 迅雷客户端 >= 25.1.60
+ */
+export interface TaskMoveInput {
+  /** 独立任务或任务组的 ID；不接受组内子任务或 BT 子文件索引。 */
+  id: string
+  /** 目标父目录，必须为非空绝对路径；任务名称保持不变。 */
+  path: string
 }
 
 export interface TaskDeleteInput {
@@ -438,7 +499,7 @@ export type XunleiOnDoneHandler = (ctx: OnDoneContext) => Promise<void> | void
 
 /** 微应用信息（只读）。 */
 export interface XunleiInfo {
-  /** 微应用稳定身份，由本地目录路径或签名公钥派生。 */
+  /** 微应用稳定标识。普通 ZIP 优先使用清单 id，缺省时按 ZIP 路径生成。开发目录按路径生成，签名包按公钥生成。 */
   identity: string
   /** 微应用内部名称，对应清单中的 name 字段。 */
   name: string
@@ -500,6 +561,16 @@ export interface XunleiTasks {
   detail(input: TaskDetailInput): Promise<TaskDetailResult>
   /** 更新任务标签；当前仅支持 req.labels。 */
   update(input: TaskUpdateInput): Promise<Task>
+  /**
+   * 更名已完成任务并返回最新详情，需 tasks.update 权限；BT 多文件任务仅修改根目录名。
+   * @since 迅雷客户端 >= 25.1.60
+   */
+  rename(input: TaskRenameInput): Promise<TaskDetailResult>
+  /**
+   * 移动已完成任务并返回最新详情，需 tasks.update 权限；任务组整体移动。
+   * @since 迅雷客户端 >= 25.1.60
+   */
+  move(input: TaskMoveInput): Promise<TaskDetailResult>
   /** 删除任务，并按参数决定是否删除文件。 */
   delete(input: TaskDeleteInput): Promise<TaskDeleteResult>
 }
@@ -807,7 +878,39 @@ export interface XunleiRuntimeBlob {
   revokeObjectURL(url: string): Promise<void>
 }
 
+/**
+ * 宿主从下载任务打开微应用时传入的参数，用于冷启动和已有页面的再次唤起。
+ * @since 迅雷客户端 >= 25.1.70
+ */
+export interface MiniappOpenArgs {
+  from: 'task'
+  /** 任务标识；任务组内指定文件时使用对应子任务的 ID。 */
+  taskId: string
+  /** 文件在 task.meta.res.files 数组中的下标，从 0 开始。 */
+  fileIndex: number
+}
+
+/**
+ * 微应用页面冷启动时的初始打开参数；普通打开时为空对象。
+ * @since 迅雷客户端 >= 25.1.70
+ */
+export type MiniappArgs = MiniappOpenArgs | Record<string, never>
+
+/** 运行时提供的页面打开参数、本地数据源和辅助 WebView 能力。 */
 export interface XunleiRuntime {
+  /**
+   * 读取微应用页面冷启动时的初始打开参数；普通打开和事件脚本返回 {}。
+   * 已有页面再次唤起时，新参数通过 onNewArgs 交付，不会覆盖此方法返回的初始参数。
+   * @since 迅雷客户端 >= 25.1.70
+   */
+  getArgs(): Promise<MiniappArgs>
+  /**
+   * 接收已有微应用页面再次唤起时的新打开参数，不回放冷启动时的初始参数。
+   * 仅在宿主再次带参打开页面时通知；普通无参唤起或仅切回页面不会触发，不能用作通用的页面显示或恢复事件。
+   * 返回取消订阅函数；宿主不等待回调中的异步业务完成。
+   * @since 迅雷客户端 >= 25.1.70
+   */
+  onNewArgs(handler: (args: MiniappOpenArgs) => void | Promise<void>): Promise<() => void>
   blob: XunleiRuntimeBlob
   webview: XunleiRuntimeWebview
 }
@@ -816,7 +919,10 @@ export interface XunleiRuntime {
 
 /** 宿主环境信息查询接口，页面和事件脚本均可用。 */
 export interface XunleiHostEnv {
-  /** 获取当前迅雷版本，示例：25.1.44.5464 */
+  /**
+   * 获取当前迅雷版本，示例：25.1.44.5464。
+   * @since 迅雷客户端 >= 25.1.44
+   */
   version(): Promise<string>
   /**
    * 宿主默认下载目录，绝对路径。
@@ -825,6 +931,7 @@ export interface XunleiHostEnv {
   defaultDownloadDir(): Promise<string>
 }
 
+/** 宿主目录选择器的打开选项。 */
 export interface UiPickDirectoryOptions {
   /** 对话框初始定位的目录，绝对路径；未指定时定位到宿主默认下载目录。 */
   defaultPath?: string
@@ -836,12 +943,16 @@ export interface UiPickDirectoryResult {
   path: string
 }
 
+/** 宿主任务列表的跳转选项。 */
 export interface UiOpenTaskListOptions {
   /** 跳转后高亮选中的任务标识；任务不存在或不可见时仅跳转，不高亮。 */
   taskId?: string
 }
 
-/** 下载任务中的音视频播放参数。 */
+/**
+ * 下载任务中的音视频播放参数。
+ * @since 迅雷客户端 >= 25.1.44
+ */
 export interface TaskPlayOptions {
   /** 播放来源：下载任务。 */
   source: 'task'
@@ -851,7 +962,10 @@ export interface TaskPlayOptions {
   fileIndex?: number
 }
 
-/** 音视频资源链接的播放参数。 */
+/**
+ * 音视频资源链接的播放参数。
+ * @since 迅雷客户端 >= 25.1.44
+ */
 export interface UrlPlayOptions {
   /** 播放来源：资源链接。 */
   source: 'url'
@@ -863,11 +977,15 @@ export interface UrlPlayOptions {
   addToLinkHistory?: boolean
 }
 
-/** 宿主内嵌播放器接口，仅微应用页面可用，事件脚本不注入。 */
+/**
+ * 宿主内嵌播放器接口，仅微应用页面可用，事件脚本不注入。
+ * @since 迅雷客户端 >= 25.1.44
+ */
 export interface XunleiHostPlayer {
   /**
    * 使用迅雷内嵌播放器播放任务文件或音视频资源链接。
    * 播放记录和续播位置由播放器自动维护。
+   * @since 迅雷客户端 >= 25.1.44
    */
   play(opts: TaskPlayOptions | UrlPlayOptions): Promise<void>
 }
@@ -876,6 +994,26 @@ export interface XunleiHostPlayer {
 export interface XunleiHostUi {
   /** 打开宿主目录选择器；用户取消时返回 null，不视为错误。 */
   pickDirectory(opts?: UiPickDirectoryOptions): Promise<UiPickDirectoryResult | null>
+  /**
+   * 在系统文件管理器中打开已存在的目录，可按文件名选中直属文件；path 须为非空绝对路径。
+   * 选中文件不存在时仅打开目录；其他校验或目录打开失败时 reject。
+   * 选中文件时完成仅表示已调用系统定位，不保证界面已选中。
+   * @since 迅雷客户端 >= 25.1.60
+   */
+  openDirectory(opts: {
+    path: string
+    /**
+     * path 目录下需要选中的普通文件的名称，保留原始名称及扩展名。
+     * 须为非空文件名，不能是 . 或 ..，不能包含 /、\、: 或 NUL 字符。
+     * @since 迅雷客户端 >= 25.1.60
+     */
+    selectFileName?: string
+  }): Promise<void>
+  /**
+   * 用系统默认程序打开指定的已完成任务文件；系统接受请求后完成，文件不可用或打开失败时 reject。
+   * @since 迅雷客户端 >= 25.1.60
+   */
+  openTaskFile(opts: TaskFileAccessInput): Promise<void>
   /** 跳转到宿主任务列表页，可选高亮指定任务。 */
   openTaskList(opts?: UiOpenTaskListOptions): Promise<void>
 }
@@ -889,13 +1027,38 @@ export interface XunleiHost {
   env: XunleiHostEnv
   /** 宿主 UI 操作，仅页面可用。 */
   ui: XunleiHostUi
-  /** 宿主内嵌播放器，仅页面可用。 */
+  /**
+   * 宿主内嵌播放器，仅页面可用。
+   * @since 迅雷客户端 >= 25.1.44
+   */
   player: XunleiHostPlayer
+}
+
+/**
+ * 原生网络请求的可选配置，作为 `xunlei.request` 的第三个参数传入。
+ * @since 迅雷客户端 >= 25.1.70
+ */
+export interface NativeRequestOptions {
+  /** 省略或传 `'system'` 时使用系统代理，`'direct'` 表示直连，也可指定 HTTP、HTTPS 或 SOCKS5 代理地址。 */
+  proxy?: 'system' | 'direct' | `http://${string}` | `https://${string}` | `socks5://${string}`
+  /**
+   * 关闭主动请求服务器压缩响应。默认为 `false`。
+   * 关闭后仍可通过 `Accept-Encoding` 指定接受的内容编码。
+   */
+  disableCompression?: boolean
 }
 
 export interface Xunlei {
   /** 微应用信息（只读）。 */
   info: XunleiInfo
+  /**
+   * 原生网络请求功能，适用于微应用浏览器运行时的内置网络请求能力无法满足需求的场景。
+   * @since 迅雷客户端 >= 25.1.70
+   */
+  request: typeof globalThis.fetch &
+    ((
+      ...args: [...Parameters<typeof globalThis.fetch>, options?: NativeRequestOptions]
+    ) => ReturnType<typeof globalThis.fetch>)
   /** 日志接口。 */
   logger: XunleiLogger
   /** 设置接口。 */
