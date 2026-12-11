@@ -132,6 +132,7 @@ for (const framework of ['vanilla', 'vue', 'react'] as const) {
         string,
         unknown
       >
+      expect(manifest.id).toMatch(/^[0-9a-v]{32}$/)
       expect(manifest.entry).toEqual({
         url: 'index.html',
       })
@@ -182,6 +183,15 @@ for (const framework of ['vanilla', 'vue', 'react'] as const) {
     })
   }
 }
+
+test('allocates independent ids to projects created from the same template', async () => {
+  const ids: string[] = []
+  for (const name of ['first', 'second']) {
+    const root = await generateProject(baseOptions({ projectName: name }))
+    ids.push(JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8')).id)
+  }
+  expect(ids[0]).not.toBe(ids[1])
+})
 
 test('renders package.json with package name', async () => {
   const options = baseOptions({

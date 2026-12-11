@@ -25,6 +25,8 @@ async function createDownload(url: string) {
 - 任务组目录由 `opts.path` 和 `name` 组成。子任务的 `opts.path` 相对于组目录，未指定时直接保存到组目录，不允许使用盘符或 `..` 路径段。
 - 路径分隔符由宿主统一处理。
 
+读取任务组详情时，对 `child.meta.res.files` 中的每个文件，依次拼接 `child.meta.opts.path`、`file.path` 和 `file.name` 即可得到组内相对路径。拼接时跳过空目录，例如 `b`、`""`、`new.png` 拼成 `b/new.png`。
+
 ## 权限与接口
 
 | 能力                                              | 权限                | 关键行为                                                         |
@@ -34,8 +36,8 @@ async function createDownload(url: string) {
 | `tasks.list({ offset?, limit?, status?, sort? })` | `tasks.list`        | 返回 `{ ids, total }`，不是任务数组                              |
 | `tasks.detail({ id })`                            | `tasks.detail`      | 返回 `Task \| TaskGroup`                                         |
 | `tasks.update({ id, req: { labels } })`           | `tasks.update`      | 当前只支持更新标签                                               |
-| `tasks.rename({ id, name })`                      | `tasks.rename`      | 更名已完成任务及磁盘文件或根目录，返回最新详情                   |
-| `tasks.move({ id, path })`                        | `tasks.move`        | 移动已完成的独立任务或整个任务组，返回最新详情                   |
+| `tasks.rename({ id, name })`                      | `tasks.update`      | 更名已完成任务及磁盘文件或根目录，返回最新详情                   |
+| `tasks.move({ id, path })`                        | `tasks.update`      | 移动已完成的独立任务或整个任务组，返回最新详情                   |
 | `tasks.delete({ id, deleteFiles? })`              | `tasks.delete`      | deleteFiles 默认 false                                           |
 | `tasks.file.access({ taskId, fileIndex })`        | `tasks.file.access` | 返回只读临时 URL                                                 |
 | `runtime.blob.*`                                  | `blob`              | 用于下载时还需 tasks.create                                      |
@@ -53,8 +55,8 @@ async function createDownload(url: string) {
 ### 任务操作
 
 - `tasks.update` 仅支持更新 `req.labels`。
-- `tasks.rename` 仅用于已完成任务，同时修改对应磁盘文件或根目录。`id` 可为普通任务、任务组或组内子任务；`name` 是单个文件名或目录名，不接受路径，保留合法空格。BT 多文件任务仅修改根目录名，不支持传 `fileIndex` 更名子文件。需单独声明 `tasks.rename` 权限。
-- `tasks.move` 仅用于已完成的独立任务或整个任务组，不接受组内子任务或 BT 子文件索引。`path` 是非空绝对路径的目标父目录，任务名称保持不变；不要套用创建任务时的相对路径规则。需单独声明 `tasks.move` 权限。页面可通过 `host.ui.pickDirectory()` 获取目标目录，取消时不发起移动。
+- `tasks.rename` 仅用于已完成任务，同时修改对应磁盘文件或根目录。`id` 可为普通任务、任务组或组内子任务；`name` 是单个文件名或目录名，不接受路径，保留合法空格。BT 多文件任务仅修改根目录名，不支持传 `fileIndex` 更名子文件。与任务标签修改共用 `tasks.update` 权限。
+- `tasks.move` 仅用于已完成的独立任务或整个任务组，不接受组内子任务或 BT 子文件索引。`path` 是非空绝对路径的目标父目录，任务名称保持不变；不要套用创建任务时的相对路径规则。与任务标签修改共用 `tasks.update` 权限。页面可通过 `host.ui.pickDirectory()` 获取目标目录，取消时不发起移动。
 - 按 `detail.type` 区分任务：单任务读取 `meta`、`protocol`，任务组读取 `children`。
 - `tasks.rename` 和 `tasks.move` 均返回 `TaskDetailResult`（`Task | TaskGroup`），同样按 `type` 收窄，并使用返回的最新详情更新页面中的名称、路径和子任务。
 - 页面维护分页参数 `offset` / `limit`。
@@ -100,6 +102,24 @@ if (task.type === 'group') {
 
 静态 JS、CSS、字体、图片、媒体随包构建，不能用远程 CDN 或 iframe 绕过限制。动态图片可在允许的数据请求后转成浏览器 Blob URL 展示并及时释放，但这不会启用浏览器原生下载。
 
+### 网络请求与 Fetch 适配
+
+浏览器的 Fetch 和 AJAX（`XMLHttpRequest`）受 WebView 的网络规则约束，例如部分请求头无法自定义。需要通过宿主发起 HTTP(S) 请求时，可在微应用主页面或事件脚本中使用原生网络请求模块 `xunlei.request`。首跳和每次重定向都受 manifest 的 `network` 权限和 `network.urls` 约束。读取包内资源使用浏览器 `fetch`。
+
+`xunlei.request` 兼容标准 Fetch 调用，第三方库提供自定义 Fetch 选项时可以直接传入。使用 Axios 时，选择 Fetch adapter，并在 `env.fetch` 中传入该函数。可选的第三个参数用于原生请求配置。例如，调用 `xunlei.request(url, undefined, { disableCompression: true })` 可关闭主动请求服务器压缩响应。
+
+第三个参数的 `proxy` 默认使用系统代理，也可选 `"direct"` 或指定 HTTP、HTTPS、SOCKS5 代理 URL。`network.urls` 只匹配请求目标和重定向目标。
+
+```ts
+import axios from 'axios'
+
+const client = axios.create({
+  adapter: 'fetch',
+  env: { fetch: xunlei.request },
+})
+const { data } = await client.get('https://api.example.com/items')
+```
+
 ## 存储和设置
 
 `await storage.get(key)` 得到字符串，缺失时为 `''`；对象自行 JSON 序列化。`settings` 是按 `manifest.settings[].name` 注入的只读快照，未配置时可能为 `undefined`；设置 UI 由宿主生成，赋值不能更新持久化设置。
@@ -123,13 +143,21 @@ await xunlei.host.ui.openTaskList({ taskId: task.id })
 
 `pickDirectory` 用户取消时返回 `null`，不抛错，不要用 try/catch 区分取消；错误处理只留给真错误。`openTaskList` 的 `taskId` 不存在或列表中不可见时仅跳转、不高亮，不报错。
 
-`host.ui.openDirectory({ path })` 在系统文件管理器中打开已存在的目录，返回 `Promise<void>`，仅页面可用。传入非空绝对文件系统路径，不能包含 NUL 字符，也不接受 URL。目录不存在、不可访问、目标是文件或系统打开失败时 reject。打开任务目录应使用任务详情提供的实际保存路径，不能用当前默认下载目录替代。
+`host.ui.openDirectory({ path, selectFileName? })` 在系统文件管理器中打开已存在的目录，返回 `Promise<void>`，仅页面可用。`path` 须为非空绝对文件系统路径，不能包含 NUL 字符，也不接受 URL。省略 `selectFileName` 时仅打开目录，系统打开失败时 reject；提供时，按名称选中 `path` 目录下的普通文件。文件名保留原始名称及扩展名，须为非空字符串，不能是 `.` 或 `..`，不能包含 `/`、`\`、`:` 或 NUL 字符，不接受完整路径或子目录路径。选中文件不存在时仅打开目录，不选中任何文件；目录不存在、目录或文件不可访问或类型不符时 reject。
+
+选中文件时，Promise 完成仅表示已完成校验并调用系统定位，不保证文件管理器已打开并选中。文件选中能力要求运行时与宿主同步更新，仅升级类型包不能使旧宿主支持新参数。打开任务目录应使用任务详情提供的实际保存路径，不能用当前默认下载目录替代。
 
 ```ts
 const selected = await xunlei.host.ui.pickDirectory()
 if (selected) {
   await xunlei.host.ui.openDirectory({ path: selected.path })
 }
+
+// 打开目录并选中指定文件。
+await xunlei.host.ui.openDirectory({
+  path: 'D:\\Downloads',
+  selectFileName: 'example.zip',
+})
 ```
 
 `host.ui.openTaskFile({ taskId, fileIndex })` 用系统默认程序打开指定的已完成下载文件，仅页面可用，无需声明权限。`taskId` 为文件所属任务 ID；任务组中的文件使用对应子任务 ID。`fileIndex` 必填，是该任务 `meta.res.files` 数组中从 0 开始的下标；展示时若过滤或排序文件，仍传原数组下标。
@@ -199,7 +227,26 @@ async function readPageTitle(url: string) {
 }
 ```
 
-execute 函数在目标页面执行，不依赖外部闭包，所需参数显式传入。目标页面没有 xunlei，Cookie 与微应用页面隔离。waitForSelector 超时返回 false，waitForFunction 超时返回 null，必须检查结果；用完主动关闭。
+目标页面的 Cookie 与微应用页面隔离。`waitForSelector()` 超时返回 `false`，`waitForFunction()` 超时返回 `null`，调用方应检查结果，用完后关闭页面。
+
+### 在辅助 WebView 中执行异步函数
+
+脚手架默认以 `es2015` 为构建目标，而 `async/await` 是 ES2017 语法。生产构建会把直接写在源码里的异步函数降级，产物可能引用 `__async` 等编译辅助函数。`page.execute()` 和 `page.waitForFunction()` 只把函数源码和显式参数送到目标页面。编译辅助函数留在原 bundle 中，目标页面访问这些引用时会抛出 `ReferenceError`。
+
+**使用脚手架默认配置时，凡是交给这两个 API 执行的函数包含 `async/await`，都必须把自包含的函数表达式写成字符串。** 目标 WebView 直接解析字符串中的 JavaScript。动态数据通过参数传入。
+
+```ts
+const data = await page.execute(
+  `(async (url) => {
+    const response = await fetch(url)
+    if (!response.ok) throw new Error('HTTP ' + response.status)
+    return response.json()
+  })`,
+  apiUrl,
+)
+```
+
+函数可引用函数内声明、显式参数和目标页面已有的全局对象。需要 npm 依赖或 Node 垫片时，先用 Vite 的 IIFE 库模式将它们打进自包含脚本，再将脚本作为可执行表达式传入。`?raw` 只读取文件文本，依赖需要先打包。用生产构建产物在目标客户端验证页面脚本。
 
 ## 文件关联与打开参数
 

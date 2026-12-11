@@ -8,6 +8,11 @@
 export interface MiniappManifest {
   /** 清单格式版本,默认为 1 */
   manifest_version?: 1
+  /**
+   * ZIP 安装包可指定使用的微应用标识，由 32 个小写 Base32hex 字符（0–9、a–v）组成。
+   * @since 迅雷客户端 >= 25.1.70
+   */
+  id?: string
   /** 微应用内部名称，仅用于元数据和展示，不参与微应用 ID 生成。 */
   name: string
   /** 面向用户展示的微应用名称。 */
@@ -45,8 +50,6 @@ export type MiniappPermission =
   | 'tasks.detail'
   | 'tasks.file.access'
   | 'tasks.update'
-  | 'tasks.rename'
-  | 'tasks.move'
   | 'tasks.delete'
   | 'blob'
   /**
@@ -76,7 +79,7 @@ export interface MiniappEntryManifest {
   url: string
   /**
    * 关联到此入口的文件后缀，如 .jpg、.tar.gz；忽略大小写，默认 []。非空列表仅支持 miniapp 入口。
-   * @since 迅雷客户端 >= 25.1.60
+   * @since 迅雷客户端 >= 25.1.70
    */
   file_associations?: string[]
 }
@@ -405,7 +408,10 @@ export interface TaskUpdateInput {
   }
 }
 
-/** 已完成任务更名，同时修改对应的磁盘文件或根目录。 */
+/**
+ * 已完成任务更名，同时修改对应的磁盘文件或根目录。
+ * @since 迅雷客户端 >= 25.1.60
+ */
 export interface TaskRenameInput {
   /** 普通任务、任务组或组内子任务的 ID；不接受 BT 子文件索引。 */
   id: string
@@ -413,7 +419,10 @@ export interface TaskRenameInput {
   name: string
 }
 
-/** 移动已完成的独立任务或整个任务组。 */
+/**
+ * 移动已完成的独立任务或整个任务组。
+ * @since 迅雷客户端 >= 25.1.60
+ */
 export interface TaskMoveInput {
   /** 独立任务或任务组的 ID；不接受组内子任务或 BT 子文件索引。 */
   id: string
@@ -490,7 +499,7 @@ export type XunleiOnDoneHandler = (ctx: OnDoneContext) => Promise<void> | void
 
 /** 微应用信息（只读）。 */
 export interface XunleiInfo {
-  /** 微应用稳定身份，由本地目录路径或签名公钥派生。 */
+  /** 微应用稳定标识。普通 ZIP 优先使用清单 id，缺省时按 ZIP 路径生成。开发目录按路径生成，签名包按公钥生成。 */
   identity: string
   /** 微应用内部名称，对应清单中的 name 字段。 */
   name: string
@@ -552,9 +561,15 @@ export interface XunleiTasks {
   detail(input: TaskDetailInput): Promise<TaskDetailResult>
   /** 更新任务标签；当前仅支持 req.labels。 */
   update(input: TaskUpdateInput): Promise<Task>
-  /** 更名已完成任务并返回最新详情，需 tasks.rename 权限；BT 多文件任务仅修改根目录名。 */
+  /**
+   * 更名已完成任务并返回最新详情，需 tasks.update 权限；BT 多文件任务仅修改根目录名。
+   * @since 迅雷客户端 >= 25.1.60
+   */
   rename(input: TaskRenameInput): Promise<TaskDetailResult>
-  /** 移动已完成任务并返回最新详情，需 tasks.move 权限；任务组整体移动。 */
+  /**
+   * 移动已完成任务并返回最新详情，需 tasks.update 权限；任务组整体移动。
+   * @since 迅雷客户端 >= 25.1.60
+   */
   move(input: TaskMoveInput): Promise<TaskDetailResult>
   /** 删除任务，并按参数决定是否删除文件。 */
   delete(input: TaskDeleteInput): Promise<TaskDeleteResult>
@@ -865,7 +880,7 @@ export interface XunleiRuntimeBlob {
 
 /**
  * 宿主从下载任务打开微应用时传入的参数，用于冷启动和已有页面的再次唤起。
- * @since 迅雷客户端 >= 25.1.60
+ * @since 迅雷客户端 >= 25.1.70
  */
 export interface MiniappOpenArgs {
   from: 'task'
@@ -877,7 +892,7 @@ export interface MiniappOpenArgs {
 
 /**
  * 微应用页面冷启动时的初始打开参数；普通打开时为空对象。
- * @since 迅雷客户端 >= 25.1.60
+ * @since 迅雷客户端 >= 25.1.70
  */
 export type MiniappArgs = MiniappOpenArgs | Record<string, never>
 
@@ -886,14 +901,14 @@ export interface XunleiRuntime {
   /**
    * 读取微应用页面冷启动时的初始打开参数；普通打开和事件脚本返回 {}。
    * 已有页面再次唤起时，新参数通过 onNewArgs 交付，不会覆盖此方法返回的初始参数。
-   * @since 迅雷客户端 >= 25.1.60
+   * @since 迅雷客户端 >= 25.1.70
    */
   getArgs(): Promise<MiniappArgs>
   /**
    * 接收已有微应用页面再次唤起时的新打开参数，不回放冷启动时的初始参数。
    * 仅在宿主再次带参打开页面时通知；普通无参唤起或仅切回页面不会触发，不能用作通用的页面显示或恢复事件。
    * 返回取消订阅函数；宿主不等待回调中的异步业务完成。
-   * @since 迅雷客户端 >= 25.1.60
+   * @since 迅雷客户端 >= 25.1.70
    */
   onNewArgs(handler: (args: MiniappOpenArgs) => void | Promise<void>): Promise<() => void>
   blob: XunleiRuntimeBlob
@@ -979,10 +994,26 @@ export interface XunleiHostPlayer {
 export interface XunleiHostUi {
   /** 打开宿主目录选择器；用户取消时返回 null，不视为错误。 */
   pickDirectory(opts?: UiPickDirectoryOptions): Promise<UiPickDirectoryResult | null>
-  /** 在系统文件管理器中打开已存在的目录；path 为非空绝对路径，失败时 reject。 */
-  openDirectory(options: { path: string }): Promise<void>
-  /** 用系统默认程序打开指定的已完成任务文件；系统接受请求后完成，文件不可用或打开失败时 reject。 */
-  openTaskFile(options: TaskFileAccessInput): Promise<void>
+  /**
+   * 在系统文件管理器中打开已存在的目录，可按文件名选中直属文件；path 须为非空绝对路径。
+   * 选中文件不存在时仅打开目录；其他校验或目录打开失败时 reject。
+   * 选中文件时完成仅表示已调用系统定位，不保证界面已选中。
+   * @since 迅雷客户端 >= 25.1.60
+   */
+  openDirectory(opts: {
+    path: string
+    /**
+     * path 目录下需要选中的普通文件的名称，保留原始名称及扩展名。
+     * 须为非空文件名，不能是 . 或 ..，不能包含 /、\、: 或 NUL 字符。
+     * @since 迅雷客户端 >= 25.1.60
+     */
+    selectFileName?: string
+  }): Promise<void>
+  /**
+   * 用系统默认程序打开指定的已完成任务文件；系统接受请求后完成，文件不可用或打开失败时 reject。
+   * @since 迅雷客户端 >= 25.1.60
+   */
+  openTaskFile(opts: TaskFileAccessInput): Promise<void>
   /** 跳转到宿主任务列表页，可选高亮指定任务。 */
   openTaskList(opts?: UiOpenTaskListOptions): Promise<void>
 }
@@ -1003,9 +1034,31 @@ export interface XunleiHost {
   player: XunleiHostPlayer
 }
 
+/**
+ * 原生网络请求的可选配置，作为 `xunlei.request` 的第三个参数传入。
+ * @since 迅雷客户端 >= 25.1.70
+ */
+export interface NativeRequestOptions {
+  /** 省略或传 `'system'` 时使用系统代理，`'direct'` 表示直连，也可指定 HTTP、HTTPS 或 SOCKS5 代理地址。 */
+  proxy?: 'system' | 'direct' | `http://${string}` | `https://${string}` | `socks5://${string}`
+  /**
+   * 关闭主动请求服务器压缩响应。默认为 `false`。
+   * 关闭后仍可通过 `Accept-Encoding` 指定接受的内容编码。
+   */
+  disableCompression?: boolean
+}
+
 export interface Xunlei {
   /** 微应用信息（只读）。 */
   info: XunleiInfo
+  /**
+   * 原生网络请求功能，适用于微应用浏览器运行时的内置网络请求能力无法满足需求的场景。
+   * @since 迅雷客户端 >= 25.1.70
+   */
+  request: typeof globalThis.fetch &
+    ((
+      ...args: [...Parameters<typeof globalThis.fetch>, options?: NativeRequestOptions]
+    ) => ReturnType<typeof globalThis.fetch>)
   /** 日志接口。 */
   logger: XunleiLogger
   /** 设置接口。 */

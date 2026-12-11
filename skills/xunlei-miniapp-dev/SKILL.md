@@ -41,7 +41,7 @@ description: 使用 miniapp-devkit 创建、开发、调试和打包迅雷微应
 - **构建配置**：优先使用 devkit 默认配置和 Vite 原生能力；业务需求或具体兼容问题需要时再增加自定义适配。
 - **Node.js 库**：微应用可通过 Node 垫片接入兼容的 npm 库。遇到 Node 依赖时先检查工程已有的垫片和依赖实际使用的 API，按需使用 `vite-plugin-node-polyfills` 等构建适配并验证；不要仅因运行于 WebView 就判定 Node 库不可用。配置与能力边界见 [Node.js 库与垫片](references/runtime.md#nodejs-库与垫片)。
 - **持久化设置**：优先考虑在应用内开发设置 UI，并通过 `xunlei.storage` 读写持久化数据。`manifest.settings` 声明式配置一般用于用户不想开发设置 UI，或需求简单且用户明确指定使用的场景；具体 API 行为见 [存储和设置](references/platform.md#存储和设置)。
-- **数据获取**：普通数据接口优先使用 `fetch`；需要目标站点页面状态、登录或执行网页脚本时再使用辅助 WebView，并在结束后关闭，见 [辅助 WebView](references/platform.md#辅助-webview)。
+- **数据获取**。普通数据接口优先使用浏览器 `fetch`。浏览器 Fetch 或 AJAX 请求遇到 WebView 网络限制时，可使用宿主提供的原生网络请求模块 `xunlei.request`。需要目标站点页面状态、登录或执行网页脚本时使用辅助 WebView，并在结束后关闭。[网络请求与 Fetch 适配](references/platform.md#网络请求与-fetch-适配) · [辅助 WebView](references/platform.md#辅助-webview)
 - **图片展示**：远程图片通过允许的 `fetch` 请求转为 Blob，再用浏览器 `URL.createObjectURL` 生成 `<img src>`，不再使用时调用 `URL.revokeObjectURL` 释放，见 [网络与静态资源](references/platform.md#网络与静态资源)。
 
 ## 完成与交付
