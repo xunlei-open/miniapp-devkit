@@ -25,7 +25,28 @@ async function createDownload(url: string) {
 - 任务组目录由 `opts.path` 和 `name` 组成。子任务的 `opts.path` 相对于组目录，未指定时直接保存到组目录，不允许使用盘符或 `..` 路径段。
 - 路径分隔符由宿主统一处理。
 
-读取任务组详情时，对 `child.meta.res.files` 中的每个文件，依次拼接 `child.meta.opts.path`、`file.path` 和 `file.name` 即可得到组内相对路径。拼接时跳过空目录，例如 `b`、`""`、`new.png` 拼成 `b/new.png`。
+
+### 文件相对于任务目录的路径
+
+以下假设示例文件存在。`join` 表示工程中的路径拼接工具，按宿主系统处理分隔符并跳过空目录段。
+
+```ts
+const task = await xunlei.tasks.detail({ id })
+
+if (task.type === 'group') {
+  const subtask = task.children[0]
+  const file = subtask.meta.res.files[0]
+  const relativePath = join(subtask.meta.opts.path, file.path, file.name) // encoding\tests\test.json
+  const fullPath = join(task.opts.path, relativePath) // D:\下载\模型\encoding\tests\test.json
+} else {
+  const file = task.meta.res.files[0]
+  const relativePath = join(file.path, file.name) // ubuntu.iso
+  const fullPath = join(task.meta.opts.path, relativePath) // D:\下载\ubuntu.iso
+}
+```
+
+使用详情返回的路径，不额外拼任务名；参与拼接的相对目录都为空时，相对路径就是文件名。
+
 
 ## 权限与接口
 
@@ -63,27 +84,6 @@ async function createDownload(url: string) {
 - `deleteFiles` 仅用于明确要求同时删除文件的功能，不默认打开。文件访问 URL 即取即用，不持久化。
 
 任务详情的 `Task.meta.res.files` 使用 `FileInfo`，包含名称、路径、大小、`download: boolean`（是否勾选下载）和 `status: TaskFileStatus`。文件状态包括 `running`（下载中）、`wait`（等待下载）、`error`（下载出错）和 `done`（下载完成）。任务组中各子任务的文件也使用 `FileInfo`。`onResolve` 的解析结果使用 `OnResolveFileInfo`：`req` 必填，`name`、`path` 和 `size` 可选。
-
-## 文件相对于任务目录的路径
-
-以下假设示例文件存在。`join` 表示工程中的路径拼接工具，按宿主系统处理分隔符并跳过空目录段。
-
-```ts
-const task = await xunlei.tasks.detail({ id })
-
-if (task.type === 'group') {
-  const subtask = task.children[0]
-  const file = subtask.meta.res.files[0]
-  const relativePath = join(subtask.meta.opts.path, file.path, file.name) // encoding\tests\test.json
-  const fullPath = join(task.opts.path, relativePath) // D:\下载\模型\encoding\tests\test.json
-} else {
-  const file = task.meta.res.files[0]
-  const relativePath = join(file.path, file.name) // ubuntu.iso
-  const fullPath = join(task.meta.opts.path, relativePath) // D:\下载\ubuntu.iso
-}
-```
-
-使用详情返回的路径，不额外拼任务名；参与拼接的相对目录都为空时，相对路径就是文件名。
 
 ## 网络与静态资源
 
