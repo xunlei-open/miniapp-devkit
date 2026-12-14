@@ -32,6 +32,18 @@ await xunlei.host.ui.openTaskFile({ taskId: '123', fileIndex: 0 })
 
 `fileIndex` 是该任务 `meta.res.files` 数组中的下标，从 0 开始；任务组中的文件使用对应子任务 ID。该接口无需声明权限。返回的 `Promise<void>` 在系统接受打开请求后完成，不代表文件已被查看；文件未完成、不存在、无法访问或宿主不支持该能力时 reject。
 
+## 打开外部链接
+
+在微应用主页面的点击处理函数中调用 `openExternal`，用系统默认应用打开网页、邮件或自定义协议链接。
+
+```ts
+document.querySelector('#open-docs')?.addEventListener('click', async () => {
+  await xunlei.host.ui.openExternal({ url: 'https://open.xunlei.com/' })
+})
+```
+
+此接口无需声明权限。请传入完整 URL，避免在调用前等待耗时操作导致用户激活过期。文件路径、受限协议、缺少用户交互或系统打开失败会使 Promise 拒绝。Promise 完成仅表示系统接受了请求。
+
 ## 文件关联
 
 页面入口通过文件后缀声明关联类型：

@@ -25,7 +25,6 @@ async function createDownload(url: string) {
 - 任务组目录由 `opts.path` 和 `name` 组成。子任务的 `opts.path` 相对于组目录，未指定时直接保存到组目录，不允许使用盘符或 `..` 路径段。
 - 路径分隔符由宿主统一处理。
 
-
 ### 文件相对于任务目录的路径
 
 以下假设示例文件存在。`join` 表示工程中的路径拼接工具，按宿主系统处理分隔符并跳过空目录段。
@@ -46,7 +45,6 @@ if (task.type === 'group') {
 ```
 
 使用详情返回的路径，不额外拼任务名；参与拼接的相对目录都为空时，相对路径就是文件名。
-
 
 ## 权限与接口
 
@@ -167,6 +165,8 @@ await xunlei.host.ui.openTaskFile({ taskId: task.id, fileIndex: 0 })
 ```
 
 返回的 `Promise<void>` 在系统接受打开请求后完成，不代表文件已被查看；文件未完成、不存在、无法访问或宿主不支持该能力时 reject。需要在应用内读取文件内容时使用 `tasks.file.access` 并声明其权限；使用迅雷内嵌播放器播放音视频时使用下述 `host.player.play`。
+
+`host.ui.openExternal({ url })` 用系统默认应用打开网页、邮件或自定义协议链接，仅微应用主页面在用户激活有效期内可用，无需声明权限。在点击处理函数中直接调用，例如 `await xunlei.host.ui.openExternal({ url: 'https://example.com/' })`。请传入完整 URL。文件路径、受限协议、用户激活失效或系统打开失败会使 Promise 拒绝。成功仅表示系统接受了请求。
 
 `host.player.play(...)` 使用迅雷内嵌播放器，支持播放下载任务中的音视频和音视频资源链接，通过 `source` 指定播放来源。返回的 `Promise<void>` 在播放请求被接受时完成，此时媒体可能仍在加载。目标不存在或不支持播放时，Promise 拒绝，不会打开文件、目录或系统关联程序。
 

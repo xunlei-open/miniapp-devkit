@@ -1010,6 +1010,12 @@ export interface XunleiHostUi {
    * @since 迅雷客户端 >= 25.1.60
    */
   openTaskFile(opts: TaskFileAccessInput): Promise<void>
+  /**
+   * 使用系统默认应用打开完整的外部 URL，仅微应用主页面在用户激活有效期内可调用。
+   * 系统接受请求后完成。文件路径、受限协议、缺少用户交互或系统打开失败时 reject。
+   * @since 迅雷客户端 >= 25.1.71
+   */
+  openExternal(opts: { url: string }): Promise<void>
   /** 跳转到宿主任务列表页，可选高亮指定任务。 */
   openTaskList(opts?: UiOpenTaskListOptions): Promise<void>
 }
