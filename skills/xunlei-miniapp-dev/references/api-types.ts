@@ -44,6 +44,21 @@ export interface MiniappManifest {
 }
 
 export type MiniappPermission =
+  /**
+   * 允许页面单独发起迅雷登录。
+   * @since 迅雷客户端 >= 25.1.80
+   */
+  | 'account.login'
+  /**
+   * 允许页面读取账号资料和订阅账号变化。
+   * @since 迅雷客户端 >= 25.1.80
+   */
+  | 'account.read'
+  /**
+   * 允许页面打开超级会员收银台，支付流程可按需引导登录。
+   * @since 迅雷客户端 >= 25.1.80
+   */
+  | 'account.pay'
   | 'network'
   | 'tasks.create'
   | 'tasks.list'
@@ -1054,7 +1069,51 @@ export interface NativeRequestOptions {
   disableCompression?: boolean
 }
 
+/**
+ * 当前登录账号的展示资料，仅包含微应用可用的字段。
+ * @since 迅雷客户端 >= 25.1.80
+ */
+export interface MiniappProfile {
+  /** 昵称，缺失时为空字符串。 */
+  nickname: string
+  /** 头像的 Base64 Data URL，图片不可用时为 null。 */
+  avatar: string | null
+  /** 仅有效的迅雷超级会员具有会员资料，其他账号为 null。 */
+  vipInfo: {
+    isVip: true
+    /** 超级会员等级，缺失时为 0。 */
+    level: number
+    /** 等级图标的 Base64 Data URL，等级为 0 或图片不可用时为 null。 */
+    icon: string | null
+    /** 超级会员到期日期，格式为 YYYY-MM-DD，缺失时为 null。 */
+    expiresAt: string | null
+  } | null
+}
+
+/**
+ * 迅雷账号和超级会员收银台，仅供微应用包内主页面使用。
+ * @since 迅雷客户端 >= 25.1.80
+ */
+export interface XunleiAccount {
+  /** 需要 account.login。已登录或登录成功返回 signed_in，取消或超时返回 not_completed。 */
+  login(): Promise<'signed_in' | 'not_completed'>
+  /** 需要 account.read。未登录返回 null，读取失败抛出 unavailable。 */
+  getProfile(): Promise<MiniappProfile | null>
+  /** 需要 account.read。通知仅携带变化类型，订阅成功后返回取消监听函数。 */
+  onChange(handler: (change: 'session' | 'profile') => void): Promise<() => void>
+  /**
+   * 仅需 account.pay。可选位置标识 position 默认为 default。
+   * requested 仅表示已调起收银台，会员权益以 getProfile() 的最新结果为准。
+   */
+  openPayDialog(options?: { position?: string }): Promise<'requested' | 'open_failed'>
+}
+
 export interface Xunlei {
+  /**
+   * 迅雷账号和超级会员收银台，仅包内主页面可用。
+   * @since 迅雷客户端 >= 25.1.80
+   */
+  account: XunleiAccount
   /** 微应用信息（只读）。 */
   info: XunleiInfo
   /**
