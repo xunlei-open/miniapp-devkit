@@ -52,6 +52,10 @@ if (task.type === 'group') {
 
 | 能力                                              | 权限                | 关键行为                                                         |
 | ------------------------------------------------- | ------------------- | ---------------------------------------------------------------- |
+| `account.login()`                                 | `account.login`     | 主动发起迅雷登录                                                 |
+| `account.getProfile()`                            | `account.read`      | 读取当前账号资料和超级会员状态                                   |
+| `account.onChange(handler)`                       | `account.read`      | 订阅账号变化，返回取消订阅函数                                   |
+| `account.openPayDialog(options?)`                 | `account.pay`       | 打开超级会员收银台，可按需引导登录                               |
 | `tasks.create({ req, opts? })`                    | `tasks.create`      | 返回单任务                                                       |
 | `tasks.createGroup({ name, tasks, opts? })`       | `tasks.create`      | 共享下载目录；name 是单个目录名；tasks 中每项为 `{ req, opts? }` |
 | `tasks.list({ offset?, limit?, status?, sort? })` | `tasks.list`        | 返回 `{ ids, total }`，不是任务数组                              |
@@ -123,6 +127,68 @@ const { data } = await client.get('https://api.example.com/items')
 ## 存储和设置
 
 `await storage.get(key)` 得到字符串，缺失时为 `''`；对象自行 JSON 序列化。`settings` 是按 `manifest.settings[].name` 注入的只读快照，未配置时可能为 `undefined`；设置 UI 由宿主生成，赋值不能更新持久化设置。
+
+## 迅雷账号与超级会员
+
+迅雷客户端 25.1.80 起在微应用包内主页面提供 `xunlei.account`。事件脚本和辅助 WebView 无法使用。兼容旧客户端或浏览器预览时，先检查 `typeof xunlei !== 'undefined' && xunlei.account`，不可用时隐藏入口或提示使用支持该能力的迅雷客户端。
+
+### 按功能声明权限
+
+将需要的权限合并到 `manifest.json` 的 `permissions` 中。仅展示会员状态用 `account.read`，仅打开收银台用 `account.pay`。例如，导出 PDF 前需要判断会员资格，并允许用户开通或续费，可声明以下两项。
+
+```json
+{
+  "permissions": ["account.read", "account.pay"]
+}
+```
+
+- 单独提供「登录迅雷」按钮时再加 `account.login`。点击时调用 `await xunlei.account.login()`，已登录或登录成功返回 `signed_in`，取消或超时返回 `not_completed`。
+- 点击「开通」或「续费」时直接调用 `await xunlei.account.openPayDialog({ position: 'export_pdf' })`。未登录时宿主可引导登录，无需额外声明 `account.login` 或 `account.read`。`position` 是开发者指定的付费位置标识，省略参数或传空白值时使用 `default`。应用身份和支付来源由宿主填写。
+- `requested` 只表示已调起收银台。取消前置登录或调起失败返回 `open_failed`。收银台没有向微应用提供订单结果回调，不能据此发放权益。
+
+### 读取与刷新会员资料
+
+`await xunlei.account.getProfile()` 无需入参。未登录时返回 `null`。已登录时返回 [MiniappProfile](api-types.ts)，其中 `nickname` 为昵称，`avatar` 为头像。只有有效的超级会员才有 `vipInfo`，其余账号的 `vipInfo` 为 `null`。
+
+- 使用 `profile?.vipInfo?.isVip === true` 判断权益。`level` 为超级会员等级，缺失时为 `0`。`expiresAt` 是 `YYYY-MM-DD` 格式的到期日期，缺失时为 `null`。
+- `avatar` 和 `vipInfo.icon` 是可直接赋给 `<img src>` 的 Base64 Data URL，图片不可用时为 `null`。等级为 `0` 时图标也为 `null`。
+
+页面只需一次快照时直接读取。需要跟随登录、切号、退出或续费更新时，先订阅再读取初始资料。`session` 表示登录状态或账号变化，`profile` 表示资料变化。两者都要重新读取资料，`profile` 也可能由其他资料更新触发，不能当作支付成功通知。
+
+```ts
+async function bindMembership(label: HTMLElement) {
+  const account = xunlei.account
+  let revision = 0
+
+  async function refresh() {
+    const request = ++revision
+    try {
+      const profile = await account.getProfile()
+      if (request !== revision) return // 切号后忽略旧账号的查询结果
+      const vip = profile?.vipInfo
+      if (!profile) label.textContent = '未登录'
+      else if (!vip) label.textContent = '非超级会员'
+      else label.textContent = vip.expiresAt ? '超级会员，到期日 ' + vip.expiresAt : '超级会员'
+    } catch {
+      if (request === revision) label.textContent = '暂时无法读取账号资料'
+    }
+  }
+
+  const unsubscribe = await account.onChange(change => {
+    if (change === 'session') label.textContent = ''
+    void refresh()
+  })
+  void refresh()
+  return () => {
+    revision++
+    unsubscribe()
+  }
+}
+```
+
+挂载时调用 `const stop = await bindMembership(label)`，卸载时调用 `stop()`。开通后检查最新的 `vipInfo`，续费后检查 `vipInfo.expiresAt`。仅有 `account.pay` 权限时无法读取资料或订阅变化。
+
+账号接口调用失败时检查异常的 `code`。`permission_denied` 时检查清单权限、是否已[重载应用](project.md#调试和打包)以及调用页面。`login()` 和 `openPayDialog()` 还要求窗口处于焦点状态。`unavailable` 表示宿主服务不可用或调用失败，应提示稍后重试，避免将读取失败当作未登录或非会员。
 
 ## 宿主环境、UI 与播放器
 

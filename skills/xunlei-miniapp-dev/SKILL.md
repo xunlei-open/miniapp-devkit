@@ -15,6 +15,7 @@ description: 使用 miniapp-devkit 创建、开发、调试和打包迅雷微应
 - 接入 Node.js/npm 库、配置 Node 垫片、资源加载、Worker/WASM 或判断主页面与辅助页面差异：[运行环境与构建选择](references/runtime.md)。
 - 编写或调整 UI：[响应式布局](references/responsive-ui.md)，包含默认 900 × 600、无应用级 Header 和一屏布局约定。
 - 下载任务与目录、任务组、已完成任务的重命名与移动、存储、网络、Blob、辅助 WebView：[平台 API](references/platform.md)。
+- 登录迅雷、读取用户资料、判断会员资格、开通或续费超级会员，见 [迅雷账号与超级会员](references/platform.md#迅雷账号与超级会员)。
 - 获取普通任务或任务组中文件的相对路径和完整路径：[文件相对于任务目录的路径](references/platform.md#文件相对于任务目录的路径)。
 - 调试或分析运行问题，通过 `xunlei.logger` 打点并由 Agent 读取本机日志：[日志调试与分析](references/debugging.md)，按 Windows / macOS 定位当前客户端和日志文件。
 - 实现 Blob 下载流时，注意 [重复读取与取消](references/platform.md#下载流的重复读取与取消)。
