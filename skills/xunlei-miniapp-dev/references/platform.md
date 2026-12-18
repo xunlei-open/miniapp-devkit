@@ -25,7 +25,6 @@ async function createDownload(url: string) {
 - 任务组目录由 `opts.path` 和 `name` 组成。子任务的 `opts.path` 相对于组目录，未指定时直接保存到组目录，不允许使用盘符或 `..` 路径段。
 - 路径分隔符由宿主统一处理。
 
-
 ### 文件相对于任务目录的路径
 
 以下假设示例文件存在。`join` 表示工程中的路径拼接工具，按宿主系统处理分隔符并跳过空目录段。
@@ -46,7 +45,6 @@ if (task.type === 'group') {
 ```
 
 使用详情返回的路径，不额外拼任务名；参与拼接的相对目录都为空时，相对路径就是文件名。
-
 
 ## 权限与接口
 
@@ -148,9 +146,9 @@ const { data } = await client.get('https://api.example.com/items')
 
 ### 读取与刷新会员资料
 
-`await xunlei.account.getProfile()` 无需入参。未登录时返回 `null`。已登录时返回 [MiniappProfile](api-types.ts)，其中 `nickname` 为昵称，`avatar` 为头像。只有有效的超级会员才有 `vipInfo`，其余账号的 `vipInfo` 为 `null`。
+`await xunlei.account.getProfile()` 无需入参。未登录时返回 `null`。已登录时返回 [MiniappProfile](api-types.ts)，其中 `nickname` 为昵称，`avatar` 为头像。有效超级会员的 `isVip` 为 `true`，`vipInfo` 包含会员详情。其余账号的 `isVip` 为 `false`，`vipInfo` 为 `null`。
 
-- 使用 `profile?.vipInfo?.isVip === true` 判断权益。`level` 为超级会员等级，缺失时为 `0`。`expiresAt` 是 `YYYY-MM-DD` 格式的到期日期，缺失时为 `null`。
+- 使用 `profile?.isVip === true` 判断权益。`vipInfo.level` 为超级会员等级，缺失时为 `0`。`vipInfo.expiresAt` 是 `YYYY-MM-DD` 格式的到期日期，缺失时为 `null`。
 - `avatar` 和 `vipInfo.icon` 是可直接赋给 `<img src>` 的 Base64 Data URL，图片不可用时为 `null`。等级为 `0` 时图标也为 `null`。
 
 页面只需一次快照时直接读取。需要跟随登录、切号、退出或续费更新时，先订阅再读取初始资料。`session` 表示登录状态或账号变化，`profile` 表示资料变化。两者都要重新读取资料，`profile` 也可能由其他资料更新触发，不能当作支付成功通知。
@@ -165,16 +163,16 @@ async function bindMembership(label: HTMLElement) {
     try {
       const profile = await account.getProfile()
       if (request !== revision) return // 切号后忽略旧账号的查询结果
-      const vip = profile?.vipInfo
+      const expiresAt = profile?.vipInfo?.expiresAt
       if (!profile) label.textContent = '未登录'
-      else if (!vip) label.textContent = '非超级会员'
-      else label.textContent = vip.expiresAt ? '超级会员，到期日 ' + vip.expiresAt : '超级会员'
+      else if (!profile.isVip) label.textContent = '非超级会员'
+      else label.textContent = expiresAt ? '超级会员，到期日 ' + expiresAt : '超级会员'
     } catch {
       if (request === revision) label.textContent = '暂时无法读取账号资料'
     }
   }
 
-  const unsubscribe = await account.onChange(change => {
+  const unsubscribe = await account.onChange((change) => {
     if (change === 'session') label.textContent = ''
     void refresh()
   })
@@ -186,7 +184,7 @@ async function bindMembership(label: HTMLElement) {
 }
 ```
 
-挂载时调用 `const stop = await bindMembership(label)`，卸载时调用 `stop()`。开通后检查最新的 `vipInfo`，续费后检查 `vipInfo.expiresAt`。仅有 `account.pay` 权限时无法读取资料或订阅变化。
+挂载时调用 `const stop = await bindMembership(label)`，卸载时调用 `stop()`。开通后检查最新的 `isVip`，续费后检查 `vipInfo.expiresAt`。仅有 `account.pay` 权限时无法读取资料或订阅变化。
 
 账号接口调用失败时检查异常的 `code`。`permission_denied` 时检查清单权限、是否已[重载应用](project.md#调试和打包)以及调用页面。`login()` 和 `openPayDialog()` 还要求窗口处于焦点状态。`unavailable` 表示宿主服务不可用或调用失败，应提示稍后重试，避免将读取失败当作未登录或非会员。
 
