@@ -232,6 +232,8 @@ await xunlei.host.ui.openTaskFile({ taskId: task.id, fileIndex: 0 })
 
 返回的 `Promise<void>` 在系统接受打开请求后完成，不代表文件已被查看；文件未完成、不存在、无法访问或宿主不支持该能力时 reject。需要在应用内读取文件内容时使用 `tasks.file.access` 并声明其权限；使用迅雷内嵌播放器播放音视频时使用下述 `host.player.play`。
 
+`host.ui.openExternal({ url })` 用系统默认应用打开网页、邮件或自定义协议链接，仅微应用主页面在用户激活有效期内可用，无需声明权限。在点击处理函数中直接调用，例如 `await xunlei.host.ui.openExternal({ url: 'https://example.com/' })`。请传入完整 URL。文件路径、受限协议、用户激活失效或系统打开失败会使 Promise 拒绝。成功仅表示系统接受了请求。
+
 `host.player.play(...)` 使用迅雷内嵌播放器，支持播放下载任务中的音视频和音视频资源链接，通过 `source` 指定播放来源。返回的 `Promise<void>` 在播放请求被接受时完成，此时媒体可能仍在加载。目标不存在或不支持播放时，Promise 拒绝，不会打开文件、目录或系统关联程序。
 
 - `source: 'task'`：`taskId` 必填。`fileIndex` 可选，表示文件在 `task.meta.res.files` 数组中的下标，从 0 开始；指定时播放该文件，省略时由宿主自动选择播放文件。任务组内指定文件时，使用对应子任务的 ID。
