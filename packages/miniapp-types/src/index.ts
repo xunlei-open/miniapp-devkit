@@ -1074,9 +1074,13 @@ export interface MiniappProfile {
   nickname: string
   /** 头像的 Base64 Data URL，图片不可用时为 null。 */
   avatar: string | null
-  /** 仅有效的迅雷超级会员具有会员资料，其他账号为 null。 */
+  /**
+   * 当前账号是否为有效的迅雷超级会员。
+   * @since 迅雷客户端 >= 25.1.80
+   */
+  isVip: boolean
+  /** 仅 isVip 为 true 时返回会员资料，其他账号为 null。 */
   vipInfo: {
-    isVip: true
     /** 超级会员等级，缺失时为 0。 */
     level: number
     /** 等级图标的 Base64 Data URL，等级为 0 或图片不可用时为 null。 */
