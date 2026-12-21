@@ -56,6 +56,7 @@ npx skills add xunlei-open/miniapp-devkit
 | -------------------------------------------------------- | ---------------------------- |
 | [create-miniapp](./packages/create-miniapp/)             | 创建项目，选择框架与可选工具 |
 | [miniapp](./packages/miniapp/)                           | 开发、构建、校验与打包       |
+| [miniapp-link](./packages/miniapp-link/)                 | 连接 Web 与迅雷微应用的 SDK |
 | [miniapp-types](./packages/miniapp-types/)               | 清单和平台 API 类型          |
 | [miniapp-module-vue](./packages/miniapp-module-vue/)     | Vue 集成                     |
 | [miniapp-module-react](./packages/miniapp-module-react/) | React 集成                   |

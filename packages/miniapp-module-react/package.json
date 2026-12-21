@@ -31,7 +31,7 @@
     "node": ">=20.19.0"
   },
   "peerDependencies": {
-    "@xunlei-open/miniapp": "^0.1.1-beta.2",
+    "@xunlei-open/miniapp": "workspace:^",
     "vite": "^8.0.0"
   },
   "dependencies": {
