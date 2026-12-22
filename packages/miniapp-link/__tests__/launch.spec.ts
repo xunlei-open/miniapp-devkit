@@ -104,7 +104,11 @@ it('stops waiting for a stalled local service', async () => {
   fetchVersion.mockImplementation(
     (_, { signal }) => new Promise((_, reject) => signal.addEventListener('abort', reject)),
   )
-  const pending = launch(app)
+  const pending = Promise.all([launch(app), launch(app), launch(app)])
+  const root = dialog()
+  expect(root.open).toBe(true)
+  expect(root.querySelector('.primary')?.textContent).toBe('打开应用')
+  expect(root.querySelector('.fallback a')?.textContent).toBe('点击安装')
   await vi.advanceTimersByTimeAsync(4999)
   expect(fetchVersion).toHaveBeenCalledTimes(1)
   await vi.advanceTimersByTimeAsync(1)
@@ -112,12 +116,16 @@ it('stops waiting for a stalled local service', async () => {
   expect(fetchVersion.mock.calls[1]![0]).toContain('127.0.0.1:36759/get_thunder_version/')
   await vi.advanceTimersByTimeAsync(5000)
   await pending
+  expect(fetchVersion).toHaveBeenCalledTimes(2)
+  expect(dialog()).toBe(root)
   expect(dialog().textContent).toContain('下载迅雷')
 })
 
 it('only acts on the last click when detection overlaps', async () => {
   fetchVersion.mockImplementation(() => Response.json({ ret: 0, version: '25.1.60' }))
   await Promise.all([launch(app), launch({ title: '第二个', url: 'https://example.org/b.zip' })])
+  expect(fetchVersion).toHaveBeenCalledTimes(1)
+  expect(dialog().querySelector('.primary')?.textContent).toBe('升级迅雷')
   expect(dialog().textContent).toContain('第二个')
   expect(document.body.children).toHaveLength(1)
 })
@@ -216,4 +224,48 @@ it.each([
   } finally {
     Object.defineProperty(prototype, method, descriptor)
   }
+})
+
+it('checks again after detection completes', async () => {
+  fetchVersion
+    .mockResolvedValueOnce(Response.json({ ret: 0, version: '25.1.50' }))
+    .mockResolvedValueOnce(Response.json({ ret: 0, version: '25.1.70' }))
+  await launch(app)
+  expect(dialog().querySelector('.primary')?.textContent).toBe('升级迅雷')
+  await launch(app)
+  expect(fetchVersion).toHaveBeenCalledTimes(2)
+  expect(dialog().querySelector('.primary')?.textContent).toBe('打开应用')
+})
+
+it('does not reopen a dismissed dialog when a late result arrives', async () => {
+  fetchVersion.mockRejectedValue(new Error())
+  const pending = launch(app)
+  dialog().querySelector<HTMLButtonElement>('.close')!.click()
+  await pending
+  expect(document.body.children).toHaveLength(0)
+})
+
+it.each(['pointerdown', 'focus', 'click', 'download'])('preserves the current action after %s', async (action) => {
+  fetchVersion.mockResolvedValue(Response.json({ ret: 0, version: '25.1.50' }))
+  const pending = launch(app)
+  const root = dialog()
+  const primary = root.querySelector<HTMLAnchorElement>('.primary')!
+  root.addEventListener('click', (e) => e.preventDefault())
+  if (action === 'focus') primary.focus()
+  if (action === 'pointerdown') primary.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+  if (action === 'click') primary.click()
+  if (action === 'download') root.querySelector<HTMLAnchorElement>('.fallback a')!.click()
+  await pending
+  expect(dialog()).toBe(root)
+  expect(root.querySelector('.primary')).toBe(primary)
+  expect(root.textContent).not.toContain('升级迅雷')
+  if (action === 'download') expect(root.textContent).toContain('重新下载')
+})
+
+it('still updates when the browser initially focuses the close button', async () => {
+  fetchVersion.mockResolvedValue(Response.json({ ret: 0, version: '25.1.50' }))
+  const pending = launch(app)
+  dialog().querySelector<HTMLButtonElement>('.close')!.focus()
+  await pending
+  expect(dialog().querySelector('.primary')?.textContent).toBe('升级迅雷')
 })

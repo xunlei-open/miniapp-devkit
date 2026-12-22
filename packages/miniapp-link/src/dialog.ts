@@ -1,7 +1,7 @@
 import type { InstallRequest } from './protocol'
 import styles from './dialog.css?inline'
 
-type Guide = 'ready' | 'missing' | 'upgrade' | 'unsupported'
+type UpdateGuide = (state: 'missing' | 'upgrade', version?: string) => void
 
 function element<K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = '') {
   const node = document.createElement(tag)
@@ -37,7 +37,8 @@ export function dismissDialog() {
   current?.()
 }
 
-export function showDialog(request: InstallRequest, initial: Guide, version?: string) {
+export function showDialog(request: InstallRequest, initial: 'ready' | 'unsupported') {
+  let update: UpdateGuide | undefined
   const dialog = element('dialog')
   dialog.autofocus = true
   dialog.lang = 'zh-CN'
@@ -72,37 +73,52 @@ export function showDialog(request: InstallRequest, initial: Guide, version?: st
     done.onclick = dismissDialog
     actions.append(done)
   } else {
-    const upgrade = initial === 'upgrade'
     const actionLabel = request.opt === 'miniapp:open' ? '打开应用' : '安装应用'
-    const messages = {
-      ready: '',
-      missing: `此应用需要 Windows 版迅雷 ${request.minimum} 或更高版本。`,
-      upgrade: `当前迅雷版本为 ${version}，请升级至 ${request.minimum} 或更高版本。`,
-    }
-    message.textContent = messages[initial]
-
-    const launch = element('a', '', actionLabel)
+    const launch = element('a', 'primary', actionLabel)
     launch.href = request.href
     launch.target = '_self'
-    const download = element('a', '', upgrade ? '升级迅雷' : '下载迅雷')
+    const download = element('a', '', '点击安装')
     download.href = 'https://down.sandai.net/thunderx/XunLeiWebSetupjs.exe'
     download.target = '_blank'
     download.rel = 'noopener noreferrer'
-    const ready = initial === 'ready'
-    const fallback = element('p', 'fallback', ready ? '未安装迅雷？' : '已安装迅雷？')
-    if (!upgrade) {
-      const primary = ready ? launch : download
-      const link = ready ? download : launch
-      const cancel = element('button', '', '取消')
-      cancel.onclick = dismissDialog
-      primary.className = 'primary'
-      actions.append(primary, cancel)
-      link.textContent = ready ? '点击安装' : '点击打开'
-      fallback.append(link)
-      dialog.append(fallback)
-    } else {
+    const cancel = element('button', '', '取消')
+    cancel.onclick = dismissDialog
+    actions.append(launch, cancel)
+    const fallback = element('p', 'fallback', '未安装迅雷？')
+    fallback.append(download)
+    dialog.append(fallback)
+
+    // 用户已选定操作时，不能再把原位置的按钮换成下载或升级。
+    let engaged = false
+    const protect = () => {
+      engaged = true
+    }
+    dialog.addEventListener('pointerdown', protect)
+    dialog.addEventListener('click', protect, true)
+    actions.addEventListener('focusin', protect)
+    fallback.addEventListener('focusin', protect)
+    update = (state, version) => {
+      if (engaged || !dialog.hasAttribute('open') || !dialog.isConnected) return
+      const hovered = dialog.querySelector('a:hover, button:hover')
+      if (hovered) {
+        hovered.addEventListener('mouseleave', () => update?.(state, version), { once: true })
+        return
+      }
+      launch.className = ''
       download.className = 'primary'
-      actions.append(download, launch)
+      actions.insertBefore(download, launch)
+      if (state === 'upgrade') {
+        message.textContent = `当前迅雷版本为 ${version}，请升级至 ${request.minimum} 或更高版本。`
+        download.textContent = '升级迅雷'
+        cancel.remove()
+        fallback.remove()
+      } else {
+        message.textContent = `此应用需要 Windows 版迅雷 ${request.minimum} 或更高版本。`
+        download.textContent = '下载迅雷'
+        launch.textContent = '点击打开'
+        fallback.textContent = '已安装迅雷？'
+        fallback.append(launch)
+      }
     }
 
     download.onclick = () => {
@@ -144,6 +160,7 @@ export function showDialog(request: InstallRequest, initial: Guide, version?: st
   } else {
     showFrame(dialog, request.title)
   }
+  return update
 }
 
 // 旧版 WebView 使用同源空白页隔离样式，同时避免依赖原生 dialog。
@@ -166,6 +183,7 @@ function showFrame(dialog: HTMLDialogElement, title: string) {
   doc.body.append(dialog)
   current = () => {
     current = undefined
+    dialog.removeAttribute('open')
     frame.remove()
     if (previous instanceof HTMLElement) previous.focus()
   }

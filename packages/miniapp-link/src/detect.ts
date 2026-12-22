@@ -18,7 +18,17 @@ async function readVersion(port: number, signal: AbortSignal) {
   throw new Error('无法获取迅雷版本')
 }
 
-export async function detectVersion() {
+let pending: Promise<string> | undefined
+
+// 只共享正在进行的查询，安装或升级后的下一次调用会重新检测。
+export function detectVersion() {
+  pending ??= queryVersion().finally(() => {
+    pending = undefined
+  })
+  return pending
+}
+
+async function queryVersion() {
   if (typeof AbortController === 'undefined' || typeof fetch === 'undefined') return 'unreachable'
   for (const port of [28317, 36759]) {
     const controller = new AbortController()
