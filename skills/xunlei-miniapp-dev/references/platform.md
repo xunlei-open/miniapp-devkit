@@ -226,6 +226,8 @@ await xunlei.host.ui.openDirectory({
 
 `host.ui.openTaskFile({ taskId, fileIndex })` 用系统默认程序打开指定的已完成下载文件，仅页面可用，无需声明权限。`taskId` 为文件所属任务 ID；任务组中的文件使用对应子任务 ID。`fileIndex` 必填，是该任务 `meta.res.files` 数组中从 0 开始的下标；展示时若过滤或排序文件，仍传原数组下标。
 
+即使任务仍在下载中，只要目标文件的 `status === 'done'`，即可调用 `openTaskFile` 打开该文件，无需等待整个任务下载完成。
+
 ```ts
 await xunlei.host.ui.openTaskFile({ taskId: task.id, fileIndex: 0 })
 ```
