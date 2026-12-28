@@ -100,3 +100,18 @@ export function checkOpenTaskFileOptions(ui: XunleiHostUi) {
   ui.openTaskFile({ taskId: '20', fileIndex: '0' })
   return { result, globalResult }
 }
+
+/** 检查外部链接的必填 URL 和返回类型。 */
+export function checkOpenExternalOptions(ui: XunleiHostUi) {
+  const result: Promise<void> = ui.openExternal({ url: 'https://example.com/' })
+  const globalResult: Promise<void> = xunlei.host.ui.openExternal({ url: 'steam://run/730' })
+  // @ts-expect-error 必须提供参数。
+  ui.openExternal()
+  // @ts-expect-error URL 必填。
+  ui.openExternal({})
+  // @ts-expect-error URL 必须是字符串。
+  ui.openExternal({ url: 123 })
+  // @ts-expect-error 不能直接传入字符串。
+  ui.openExternal('https://example.com/')
+  return { result, globalResult }
+}

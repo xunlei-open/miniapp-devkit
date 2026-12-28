@@ -25,7 +25,6 @@ async function createDownload(url: string) {
 - 任务组目录由 `opts.path` 和 `name` 组成。子任务的 `opts.path` 相对于组目录，未指定时直接保存到组目录，不允许使用盘符或 `..` 路径段。
 - 路径分隔符由宿主统一处理。
 
-
 ### 文件相对于任务目录的路径
 
 以下假设示例文件存在。`join` 表示工程中的路径拼接工具，按宿主系统处理分隔符并跳过空目录段。
@@ -47,11 +46,14 @@ if (task.type === 'group') {
 
 使用详情返回的路径，不额外拼任务名；参与拼接的相对目录都为空时，相对路径就是文件名。
 
-
 ## 权限与接口
 
 | 能力                                              | 权限                | 关键行为                                                         |
 | ------------------------------------------------- | ------------------- | ---------------------------------------------------------------- |
+| `account.login()`                                 | `account.login`     | 主动发起迅雷登录                                                 |
+| `account.getProfile()`                            | `account.read`      | 读取当前账号资料和超级会员状态                                   |
+| `account.onChange(handler)`                       | `account.read`      | 订阅账号变化，返回取消订阅函数                                   |
+| `account.openPayDialog(options?)`                 | `account.pay`       | 打开超级会员收银台，可按需引导登录                               |
 | `tasks.create({ req, opts? })`                    | `tasks.create`      | 返回单任务                                                       |
 | `tasks.createGroup({ name, tasks, opts? })`       | `tasks.create`      | 共享下载目录；name 是单个目录名；tasks 中每项为 `{ req, opts? }` |
 | `tasks.list({ offset?, limit?, status?, sort? })` | `tasks.list`        | 返回 `{ ids, total }`，不是任务数组                              |
@@ -124,6 +126,68 @@ const { data } = await client.get('https://api.example.com/items')
 
 `await storage.get(key)` 得到字符串，缺失时为 `''`；对象自行 JSON 序列化。`settings` 是按 `manifest.settings[].name` 注入的只读快照，未配置时可能为 `undefined`；设置 UI 由宿主生成，赋值不能更新持久化设置。
 
+## 迅雷账号与超级会员
+
+迅雷客户端 25.1.80 起在微应用包内主页面提供 `xunlei.account`。事件脚本和辅助 WebView 无法使用。兼容旧客户端或浏览器预览时，先检查 `typeof xunlei !== 'undefined' && xunlei.account`，不可用时隐藏入口或提示使用支持该能力的迅雷客户端。
+
+### 按功能声明权限
+
+将需要的权限合并到 `manifest.json` 的 `permissions` 中。仅展示会员状态用 `account.read`，仅打开收银台用 `account.pay`。例如，导出 PDF 前需要判断会员资格，并允许用户开通或续费，可声明以下两项。
+
+```json
+{
+  "permissions": ["account.read", "account.pay"]
+}
+```
+
+- 单独提供「登录迅雷」按钮时再加 `account.login`。点击时调用 `await xunlei.account.login()`，已登录或登录成功返回 `signed_in`，取消或超时返回 `not_completed`。
+- 点击「开通」或「续费」时直接调用 `await xunlei.account.openPayDialog({ position: 'export_pdf' })`。未登录时宿主可引导登录，无需额外声明 `account.login` 或 `account.read`。`position` 是开发者指定的付费位置标识，省略参数或传空白值时使用 `default`。应用身份和支付来源由宿主填写。
+- `requested` 只表示已调起收银台。取消前置登录或调起失败返回 `open_failed`。收银台没有向微应用提供订单结果回调，不能据此发放权益。
+
+### 读取与刷新会员资料
+
+`await xunlei.account.getProfile()` 无需入参。未登录时返回 `null`。已登录时返回 [MiniappProfile](api-types.ts)，其中 `nickname` 为昵称，`avatar` 为头像。有效超级会员的 `isVip` 为 `true`，`vipInfo` 包含会员详情。其余账号的 `isVip` 为 `false`，`vipInfo` 为 `null`。
+
+- 使用 `profile?.isVip === true` 判断权益。`vipInfo.level` 为超级会员等级，缺失时为 `0`。`vipInfo.expiresAt` 是 `YYYY-MM-DD` 格式的到期日期，缺失时为 `null`。
+- `avatar` 和 `vipInfo.icon` 是可直接赋给 `<img src>` 的 Base64 Data URL，图片不可用时为 `null`。等级为 `0` 时图标也为 `null`。
+
+页面只需一次快照时直接读取。需要跟随登录、切号、退出或续费更新时，先订阅再读取初始资料。`session` 表示登录状态或账号变化，`profile` 表示资料变化。两者都要重新读取资料，`profile` 也可能由其他资料更新触发，不能当作支付成功通知。
+
+```ts
+async function bindMembership(label: HTMLElement) {
+  const account = xunlei.account
+  let revision = 0
+
+  async function refresh() {
+    const request = ++revision
+    try {
+      const profile = await account.getProfile()
+      if (request !== revision) return // 切号后忽略旧账号的查询结果
+      const expiresAt = profile?.vipInfo?.expiresAt
+      if (!profile) label.textContent = '未登录'
+      else if (!profile.isVip) label.textContent = '非超级会员'
+      else label.textContent = expiresAt ? '超级会员，到期日 ' + expiresAt : '超级会员'
+    } catch {
+      if (request === revision) label.textContent = '暂时无法读取账号资料'
+    }
+  }
+
+  const unsubscribe = await account.onChange((change) => {
+    if (change === 'session') label.textContent = ''
+    void refresh()
+  })
+  void refresh()
+  return () => {
+    revision++
+    unsubscribe()
+  }
+}
+```
+
+挂载时调用 `const stop = await bindMembership(label)`，卸载时调用 `stop()`。开通后检查最新的 `isVip`，续费后检查 `vipInfo.expiresAt`。仅有 `account.pay` 权限时无法读取资料或订阅变化。
+
+账号接口调用失败时检查异常的 `code`。`permission_denied` 时检查清单权限、是否已[重载应用](project.md#调试和打包)以及调用页面。`login()` 和 `openPayDialog()` 还要求窗口处于焦点状态。`unavailable` 表示宿主服务不可用或调用失败，应提示稍后重试，避免将读取失败当作未登录或非会员。
+
 ## 宿主环境、UI 与播放器
 
 `host.env.version()` 获取当前迅雷版本，`host.env.defaultDownloadDir()` 查询宿主默认下载目录，页面和事件脚本均可用；`host.ui` 操作宿主界面，`host.player` 调用宿主内嵌播放器，均仅页面可用，事件脚本不注入。这些接口均无权限要求。用户修改下载目录后，后续查询返回新值，不要缓存当常量。深浅主题通过媒体查询自动跟随宿主，见 [主题适配](responsive-ui.md#主题适配)。
@@ -162,11 +226,15 @@ await xunlei.host.ui.openDirectory({
 
 `host.ui.openTaskFile({ taskId, fileIndex })` 用系统默认程序打开指定的已完成下载文件，仅页面可用，无需声明权限。`taskId` 为文件所属任务 ID；任务组中的文件使用对应子任务 ID。`fileIndex` 必填，是该任务 `meta.res.files` 数组中从 0 开始的下标；展示时若过滤或排序文件，仍传原数组下标。
 
+即使任务仍在下载中，只要目标文件的 `status === 'done'`，即可调用 `openTaskFile` 打开该文件，无需等待整个任务下载完成。
+
 ```ts
 await xunlei.host.ui.openTaskFile({ taskId: task.id, fileIndex: 0 })
 ```
 
 返回的 `Promise<void>` 在系统接受打开请求后完成，不代表文件已被查看；文件未完成、不存在、无法访问或宿主不支持该能力时 reject。需要在应用内读取文件内容时使用 `tasks.file.access` 并声明其权限；使用迅雷内嵌播放器播放音视频时使用下述 `host.player.play`。
+
+`host.ui.openExternal({ url })` 用系统默认应用打开网页、邮件或自定义协议链接，仅微应用主页面在用户激活有效期内可用，无需声明权限。在点击处理函数中直接调用，例如 `await xunlei.host.ui.openExternal({ url: 'https://example.com/' })`。请传入完整 URL。文件路径、受限协议、用户激活失效或系统打开失败会使 Promise 拒绝。成功仅表示系统接受了请求。
 
 `host.player.play(...)` 使用迅雷内嵌播放器，支持播放下载任务中的音视频和音视频资源链接，通过 `source` 指定播放来源。返回的 `Promise<void>` 在播放请求被接受时完成，此时媒体可能仍在加载。目标不存在或不支持播放时，Promise 拒绝，不会打开文件、目录或系统关联程序。
 
