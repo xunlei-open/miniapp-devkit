@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to publish or retry (e.g. v1.3.1 or v1.3.1-beta.1)'
+        description: 'Release tag to publish or retry (e.g. v1.3.1 or v1.3.1)'
         required: true
         type: string
 
