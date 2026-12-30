@@ -133,7 +133,7 @@ test('dev embeds a local connection monitor while production HTML excludes it', 
   const server = await devMiniapp({ root })
   servers.push(server)
   const html = await readFile(join(root, 'dist/index.html'), 'utf8')
-  expect(html).toMatch(/data-miniapp-dev-src="http:\/\/[^\"]+\/main.ts" data-miniapp-dev-module/)
+  expect(html).toMatch(/data-miniapp-dev-src="http:\/\/[^"]+\/main.ts" data-miniapp-dev-module/)
   expect(html).not.toMatch(/<script[^>]* type="module"/)
   expect(html).toContain('type="application/x-miniapp-dev-module"')
   expect(html).not.toContain('src="./miniapp-dev-client.js"')

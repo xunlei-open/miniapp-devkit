@@ -59,6 +59,21 @@ export type MiniappPermission =
    * @since 迅雷客户端 >= 25.1.80
    */
   | 'account.pay'
+  /**
+   * 按云盘业务和操作申请权限。
+   * @since 迅雷客户端 >= 25.1.90
+   */
+  | DrivePermission
+  /**
+   * 允许页面申请外部文件和目录的只读授权。访问微应用私有沙盒无需申请。
+   * @since 迅雷客户端 >= 25.1.90
+   */
+  | 'files.read'
+  /**
+   * 允许页面申请外部文件和目录的读写授权，包含 files.read。
+   * @since 迅雷客户端 >= 25.1.90
+   */
+  | 'files.read-write'
   | 'network'
   | 'tasks.create'
   | 'tasks.list'
@@ -894,20 +909,26 @@ export interface XunleiRuntimeBlob {
 }
 
 /**
- * 宿主从下载任务打开微应用时传入的参数，用于冷启动和已有页面的再次唤起。
- * @since 迅雷客户端 >= 25.1.70
+ * 冷启动和再次唤起共用的文件参数。按 from 区分下载任务和个人云盘文件。
+ * 云盘来源只传文件 ID，读取文件详情和内容需要 drive.files.read 权限。
+ * @since 迅雷客户端 >= 25.1.70 支持下载任务来源
+ * @since 迅雷客户端 >= 25.1.90 支持云盘来源
  */
-export interface MiniappOpenArgs {
-  from: 'task'
-  /** 任务标识；任务组内指定文件时使用对应子任务的 ID。 */
-  taskId: string
-  /** 文件在 task.meta.res.files 数组中的下标，从 0 开始。 */
-  fileIndex: number
-}
+export type MiniappOpenArgs =
+  | {
+      from: 'task'
+      /** 任务标识；任务组内指定文件时使用对应子任务的 ID。 */
+      taskId: string
+      /** 文件在 task.meta.res.files 数组中的下标，从 0 开始。 */
+      fileIndex: number
+    }
+  /** @since 迅雷客户端 >= 25.1.90 */
+  | ({ from: 'drive' } & DriveFileLocator)
 
 /**
  * 微应用页面冷启动时的初始打开参数；普通打开时为空对象。
  * @since 迅雷客户端 >= 25.1.70
+ * @since 迅雷客户端 >= 25.1.90 支持云盘文件参数
  */
 export type MiniappArgs = MiniappOpenArgs | Record<string, never>
 
@@ -917,6 +938,7 @@ export interface XunleiRuntime {
    * 读取微应用页面冷启动时的初始打开参数；普通打开和事件脚本返回 {}。
    * 已有页面再次唤起时，新参数通过 onNewArgs 交付，不会覆盖此方法返回的初始参数。
    * @since 迅雷客户端 >= 25.1.70
+   * @since 迅雷客户端 >= 25.1.90 支持接收云盘文件参数 `{ from: 'drive', fileId }`
    */
   getArgs(): Promise<MiniappArgs>
   /**
@@ -924,6 +946,7 @@ export interface XunleiRuntime {
    * 仅在宿主再次带参打开页面时通知；普通无参唤起或仅切回页面不会触发，不能用作通用的页面显示或恢复事件。
    * 返回取消订阅函数；宿主不等待回调中的异步业务完成。
    * @since 迅雷客户端 >= 25.1.70
+   * @since 迅雷客户端 >= 25.1.90 支持接收云盘文件参数 `{ from: 'drive', fileId }`
    */
   onNewArgs(handler: (args: MiniappOpenArgs) => void | Promise<void>): Promise<() => void>
   blob: XunleiRuntimeBlob
@@ -1112,12 +1135,736 @@ export interface XunleiAccount {
   openPayDialog(options?: { position?: string }): Promise<'requested' | 'open_failed'>
 }
 
+/** 外部引用仅用于定位资源，实际访问权限由宿主逐次校验。 */
+interface ExternalRefBase {
+  /** 用户授权的标识，同一授权目录的子项复用此标识。 */
+  id: string
+  name: string
+  mode: 'read' | 'readwrite'
+  /** 相对于授权根目录的子路径，根引用省略。 */
+  path?: string
+}
+
+/**
+ * 用户授权的外部文件。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export interface FileRef extends ExternalRefBase {
+  kind: 'file'
+}
+
+/**
+ * 用户授权的外部目录。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export interface DirectoryRef extends ExternalRefBase {
+  kind: 'directory'
+}
+
+/**
+ * 外部文件或目录的授权引用，不能用系统绝对路径代替。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export type ExternalEntryRef = FileRef | DirectoryRef
+
+/**
+ * 单次选择文件或目录。默认只读、单选，文件扩展名不带前导点。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export type FilePickOptions = { multiple?: boolean; mode?: 'read' | 'readwrite' } & (
+  { type?: 'file'; extensions?: string[] } | { type: 'directory'; extensions?: never }
+)
+
+/**
+ * 本地文件或目录信息。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export interface FileStat {
+  name: string
+  kind: 'file' | 'directory'
+  isSymbolicLink?: boolean
+  /** 文件大小，单位为字节，目录为 null。 */
+  size: number | null
+  /** Unix 毫秒时间戳，无法获取时为 null。 */
+  modifiedAt: number | null
+}
+
+/**
+ * 本地目录的一页直接子项。沙盒条目提供 path，外部条目提供 ref，不可访问的符号链接只提供名称和类型。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export interface DirectoryPage {
+  entries: {
+    name: string
+    kind: 'file' | 'directory' | 'symlink'
+    isSymbolicLink?: boolean
+    path?: string
+    ref?: ExternalEntryRef
+  }[]
+  /** 传给同一目录下一次查询，末页为 null。 */
+  nextCursor: string | null
+}
+
+/**
+ * 仅包内主页面可用。字符串表示私有沙盒内以 / 分隔的相对路径，外部文件和目录使用授权引用。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export interface XunleiFiles {
+  /** 用户取消时返回空数组。只读需 files.read，读写需 files.read-write。 */
+  pick(options: FilePickOptions & { type: 'directory' }): Promise<DirectoryRef[]>
+  pick(options?: FilePickOptions & { type?: 'file' }): Promise<FileRef[]>
+  pick(options: FilePickOptions): Promise<ExternalEntryRef[]>
+  /** 读取当前微应用保存的根授权。 */
+  listBookmarks(): Promise<ExternalEntryRef[]>
+  /** 仅可撤销根授权，其下所有子项引用一并失效。 */
+  forget(ref: ExternalEntryRef): Promise<void>
+  /** 同步构造子项引用，不检查子项是否存在，也不扩大授权。 */
+  resolve(directory: DirectoryRef, path: string, kind: 'directory'): DirectoryRef
+  resolve(directory: DirectoryRef, path: string, kind?: 'file'): FileRef
+  resolve(directory: DirectoryRef, path: string, kind: 'file' | 'directory'): ExternalEntryRef
+  stat(target: string | ExternalEntryRef): Promise<FileStat>
+  mkdir(target: string | DirectoryRef, options?: { recursive?: boolean }): Promise<void>
+  /** 不能跨沙盒和外部目录移动。默认不覆盖目标。 */
+  move(source: string, destination: string, options?: { overwrite?: boolean }): Promise<void>
+  move(source: ExternalEntryRef, destination: ExternalEntryRef, options?: { overwrite?: boolean }): Promise<void>
+  remove(target: string | ExternalEntryRef, options?: { recursive?: boolean }): Promise<void>
+  /** 默认列出沙盒根目录，limit 默认 100，范围 1 到 1000。 */
+  readdir(target?: string | DirectoryRef, options?: { cursor?: string; limit?: number }): Promise<DirectoryPage>
+  /** 最多读取 16 MiB，较大文件使用 openRead。 */
+  readFile(target: string | FileRef, options: { encoding: 'utf8' }): Promise<string>
+  readFile(target: string | FileRef, options?: { encoding?: never }): Promise<Uint8Array>
+  readFile(target: string | FileRef, options?: { encoding?: 'utf8' }): Promise<string | Uint8Array>
+  /** 默认覆盖已有文件，父目录须已存在。 */
+  writeFile(target: string | FileRef, data: string | Uint8Array, options?: { overwrite?: boolean }): Promise<void>
+  /** 读取范围的偏移量和长度均按字节计算。 */
+  openRead(
+    target: string | FileRef,
+    options?: { offset?: number; length?: number },
+  ): Promise<ReadableStream<Uint8Array>>
+  /** 默认覆盖已有文件，关闭流时提交。 */
+  openWrite(target: string | FileRef, options?: { overwrite?: boolean }): Promise<WritableStream<Uint8Array>>
+}
+
+/**
+ * 各组云盘能力独立授权，账号登录和下载任务权限不包含这些权限。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export type DrivePermission =
+  | 'drive.files.read'
+  | 'drive.files.write'
+  | 'drive.files.trash'
+  | 'drive.files.deletePermanently'
+  | 'drive.files.download'
+  | 'drive.shares.read'
+  | 'drive.shares.create'
+  | 'drive.shares.cancel'
+  | 'drive.shareLinks.read'
+  | 'drive.shareLinks.saveAs'
+  | 'drive.shareLinks.subscribe'
+  | 'drive.savedAs.read'
+  | 'drive.savedAs.remove'
+  | 'drive.uploads.create'
+  | 'drive.uploads.read'
+  | 'drive.uploads.manage'
+  | 'drive.cloudAdd.create'
+  | 'drive.cloudAdd.read'
+  | 'drive.cloudAdd.remove'
+
+/**
+ * 云盘接口拒绝请求时返回的错误码。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export type DriveErrorCode =
+  | 'RATE_LIMITED'
+  | 'PERMISSION_DENIED'
+  | 'INVALID_ARGUMENT'
+  | 'UNAVAILABLE'
+  | 'LOGIN_REQUIRED'
+  | 'TIMEOUT'
+  | 'CANCELLED'
+  | 'NOT_FOUND'
+  | 'PARTIAL_FAILURE'
+  | 'OPERATION_DENIED'
+  | 'FAILED'
+
+/**
+ * 批量操作可能部分成功。发生错误后先核对已成功的 ID，避免整批重复提交。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export interface DriveError extends Error {
+  code: DriveErrorCode
+  details?: {
+    /** RATE_LIMITED 时建议等待的毫秒数。仅 watch 并发已满时没有固定释放时间。 */
+    retryAfterMs?: number
+    /** 使用外部授权引用时，还会检查对应的本地文件权限。 */
+    permission?: DrivePermission | 'files.read' | 'files.read-write'
+    succeededIds?: string[]
+    failures?: { index?: number; message: string }[]
+  }
+}
+
+/**
+ * 云盘分页参数。翻页时沿用原筛选和排序，切换目录或视图时重置游标。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export interface DrivePageOptions {
+  /**
+   * 单页请求条数，取正整数。省略时使用客户端对应视图的默认值。
+   * 部分云盘接口设有最小分页条数，实际返回条数可能超过 limit。请完整处理 items，并用 nextCursor 判断是否还有下一页。
+   * 目录、视频、图片和上传默认 200，文档、转存文件事件和云添加默认 100。
+   * 搜索默认 10，我的分享默认 999，分享目录默认 40，转存记录和更新记录默认 50。
+   * 目录、视频、图片和上传最多请求 200 条，我的分享最多 999 条，其余最多 100 条。
+   */
+  limit?: number
+  cursor?: string
+}
+
+/**
+ * 云盘列表的一页数据。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export interface DrivePage<T> {
+  items: T[]
+  /** 本页条数。 */
+  count: number
+  /** 底层返回的游标。即使本页为空，仍可将非空值原样传给同一查询的 cursor。空字符串表示已到末页。 */
+  nextCursor: string
+}
+
+/**
+ * 个人和分享目录支持的排序字段。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export interface DriveSortOptions {
+  sortBy?: 'modifiedTime' | 'createdTime' | 'name' | 'size'
+  order?: 'asc' | 'desc'
+}
+
+/**
+ * 当前目录内可筛选的文件类别。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export type DriveFileType =
+  'video' | 'audio' | 'image' | 'text' | 'font' | 'subtitle' | 'installer' | 'archive' | 'bt' | 'unknown'
+
+/**
+ * 使用文件列表或搜索结果中的 ID 指定云文件或目录。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export type DriveFileLocator = { fileId: string }
+
+/**
+ * 按 ID 选择一批云文件或目录。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export type DriveFileSelection = { fileIds: string[] }
+
+/**
+ * 个人云盘中的目标目录 ID。空字符串指定云盘根目录。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export type DriveTarget = { targetDirId: string }
+
+/**
+ * 默认查根目录的直接子项。全盘分类视图不接受目录或当前目录的筛选条件。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export type DriveFileListOptions = DrivePageOptions &
+  DriveSortOptions &
+  (
+    | { view?: 'all'; fileId?: string; types?: DriveFileType[] }
+    | { view: 'video' | 'image' | 'document'; fileId?: never; types?: never }
+  )
+
+/**
+ * 云文件摘要。目录的 fileId 可用于继续展开一层。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export interface DriveFile {
+  fileId: string
+  name: string
+  kind: 'folder' | 'file'
+  /** 目录业务类型。SAFE 仅可查看入口信息，不能展开或编辑。FAVORITE 为流畅播入口。 */
+  folderType?: string
+  /** 所属空间，普通空间可能为空字符串。 */
+  space?: string
+  /** 字节数，未知时为 null。 */
+  size: number | null
+  updatedAt?: string
+}
+
+/**
+ * 云文件详情，目录统计按可用信息返回。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export interface DriveFileDetail extends DriveFile {
+  parentId: string
+  type?: DriveFileType
+  mimeType?: string
+  createdAt?: string
+  thumbnailUrl?: string
+  /** 仅 includeAccessUrl 为 true 且原文件可读时返回临时地址。过期后需带同一参数重新查询。 */
+  accessUrl?: string
+  fullPath?: string
+  statistics?: {
+    fileCount: number | null
+    folderCount: number | null
+    totalSize: number | null
+  }
+}
+
+/**
+ * 单个改名、批量添加前后缀、文本替换和逐项改名四种模式互斥。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export type DriveRenameOptions =
+  | (DriveFileSelection & {
+      name: string
+      items?: never
+      prefix?: never
+      suffix?: never
+      replaceFrom?: never
+      replaceTo?: never
+    })
+  | (DriveFileSelection &
+      ({ prefix: string; suffix?: string } | { suffix: string; prefix?: string }) & {
+        items?: never
+        name?: never
+        replaceFrom?: never
+        replaceTo?: never
+      })
+  | (DriveFileSelection & {
+      replaceFrom: string
+      replaceTo: string
+      items?: never
+      name?: never
+      prefix?: never
+      suffix?: never
+    })
+  | {
+      items: (DriveFileLocator & { name: string })[]
+      fileIds?: never
+      name?: never
+      prefix?: never
+      suffix?: never
+      replaceFrom?: never
+      replaceTo?: never
+    }
+
+/**
+ * 从个人云盘取回到本机。普通取回可用 path 指定绝对目录或云盘默认下载目录下的相对目录。
+ * 普通和后台取回均不支持超级保险箱。
+ * 仅包内主页面的普通取回可传 destination，指定已获读写授权的外部目录。
+ * 后台取回固定使用该应用的系统临时目录，切换迅雷账号后仍共用此目录。任务不显示在普通列表，任务 ID 仅本次客户端运行有效。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export type DriveDownloadOptions = DriveFileSelection &
+  (
+    | { background?: boolean; path?: never; destination?: never }
+    | { background?: false; path: string; destination?: never }
+    | { background?: false; destination: DirectoryRef; path?: never }
+  )
+
+/**
+ * 管理当前账号的个人云盘文件。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export interface XunleiDriveFiles {
+  /** 需要 drive.files.read。默认按修改时间降序。 */
+  list(options?: DriveFileListOptions): Promise<DrivePage<DriveFile>>
+  /** 需要 drive.files.read。默认只查询详情，传入 includeAccessUrl: true 时同时请求原文件临时地址。 */
+  detail(options: DriveFileLocator & { includeAccessUrl?: boolean }): Promise<DriveFileDetail>
+  /** 需要 drive.files.read。跨目录搜索文件和文件夹，total 为可选的过滤前总数。 */
+  search(options: DrivePageOptions & { keyword: string }): Promise<DrivePage<DriveFile> & { total?: number }>
+  /** 需要 drive.files.read。仅包内主页面可调用，无需窗口聚焦。在迅雷中打开所在目录并高亮目标，不支持保险箱。 */
+  locate(options: DriveFileLocator): Promise<void>
+  /** 需要 drive.files.write。默认在根目录创建文件夹。 */
+  createFolder(options: Partial<DriveTarget> & { name: string }): Promise<{ fileId: string; fullPath: string }>
+  /** 需要 drive.files.write。移动到指定云目录。 */
+  move(options: DriveFileSelection & DriveTarget): Promise<void>
+  /** 需要 drive.files.write。复制到指定云目录。 */
+  copy(options: DriveFileSelection & DriveTarget): Promise<void>
+  /** 需要 drive.files.write。name 只适用于单项，批量最多 500 项。 */
+  rename(options: DriveRenameOptions): Promise<void>
+  /** 默认需要 drive.files.trash。permanent 为 true 时需要 drive.files.deletePermanently。 */
+  remove(options: DriveFileSelection & { permanent?: boolean }): Promise<void>
+  /** 需要 drive.files.download。一次最多取回 10 项。两种模式均可用 tasks.detail 查询进度，完成后用 tasks.file.access 读取。 */
+  download(options: DriveDownloadOptions): Promise<{ taskIds: string[] }>
+}
+
+/**
+ * 本人创建的分享摘要。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export interface DriveShare {
+  shareId: string
+  /** 不含提取码或其他查询参数的分享地址。 */
+  shareUrl: string
+  /**
+   * 本人分享的提取码，仅 shares.list 和 shares.create 在服务提供时返回。
+   * @since 迅雷客户端 >= 25.1.90
+   */
+  passcode?: string
+  title?: string
+  status?: string
+  expiresAt?: string
+}
+
+/**
+ * 指定一个分享链接或分享 ID，受保护的分享可附带提取码。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export type DriveShareLocator = ({ shareId: string; shareUrl?: never } | { shareUrl: string; shareId?: never }) & {
+  passcode?: string
+}
+
+/**
+ * 同一批分享统一使用 ID 或链接。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export type DriveShareSelection = { shareIds: string[]; shareUrls?: never } | { shareUrls: string[]; shareIds?: never }
+
+/**
+ * 分享详情，当前账号与分享相关的状态按可用信息返回。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export interface DriveShareDetail extends Omit<DriveShare, 'passcode'> {
+  sharerName?: string
+  hasRestored?: boolean
+  hasSubscribed?: boolean
+  isOwner?: boolean
+  createdAt?: string
+  remainingExtractCount?: number
+}
+
+/**
+ * 管理当前账号发布的分享。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export interface XunleiDriveShares {
+  /** 需要 drive.shares.read。可查询本人创建的所有分享，包括链接和提取码。 */
+  list(options?: DrivePageOptions): Promise<DrivePage<DriveShare>>
+  /** 需要 drive.shares.create。返回本次分享的链接和可用的提取码。多个文件合成一份分享，有效天数和转存次数均为正整数或 -1，默认 -1 表示不限。 */
+  create(options: DriveFileSelection & { expirationDays?: number; saveAsLimit?: number }): Promise<DriveShare>
+  /** 需要 drive.shares.cancel。按分享 ID 或链接撤销本人指定的分享。 */
+  cancel(options: DriveShareSelection): Promise<void>
+}
+
+/**
+ * 分享范围内的文件摘要，完整路径从分享根目录开始。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export interface DriveSharedFile extends DriveFile {
+  fullPath: string
+}
+
+/**
+ * 分享内文件详情，父目录 ID 仅描述分享范围。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export interface DriveSharedFileDetail extends DriveSharedFile {
+  parentId: string
+  thumbnailUrl?: string
+  createdAt?: string
+}
+
+/**
+ * 将整份分享或按分享内文件 ID 选定的内容转存至个人云盘。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export type DriveSaveAsOptions = DriveShareLocator &
+  Partial<DriveTarget> &
+  ({ all: true; selectedFileIds?: never } | { selectedFileIds: string[]; all?: never })
+
+/**
+ * 一次转存可能拆成多组。submitted 表示后台已受理，done 表示该组已完成。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export interface DriveSaveAsResult {
+  items: ({ state: 'submitted'; taskId: string } | { state: 'done' })[]
+}
+
+/**
+ * 在指定分享的范围内浏览、转存或订阅。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export interface XunleiDriveShareLinks {
+  /** 需要 drive.shareLinks.read。省略目录时查分享根目录，省略排序时沿用分享顺序。 */
+  list(
+    options: DriveShareLocator & Partial<DriveFileLocator> & DrivePageOptions & DriveSortOptions,
+  ): Promise<DrivePage<DriveSharedFile>>
+  /** 需要 drive.shareLinks.read。按分享内文件 ID 查询文件或目录。 */
+  detail(options: DriveShareLocator & DriveFileLocator): Promise<DriveSharedFileDetail>
+  /** 需要 drive.shareLinks.read。只传分享时查询分享属性。 */
+  detail(options: DriveShareLocator & { fileId?: never }): Promise<DriveShareDetail>
+  /** 需要 drive.shareLinks.saveAs。转存受理状态按分组返回。 */
+  saveAs(options: DriveSaveAsOptions): Promise<DriveSaveAsResult>
+  /** 需要 drive.shareLinks.subscribe。按分享 ID 去重后最多 100 份。 */
+  subscribe(options: DriveShareSelection): Promise<void>
+  /** 需要 drive.shareLinks.subscribe。取消订阅分享更新。 */
+  unsubscribe(options: DriveShareSelection): Promise<void>
+}
+
+/**
+ * 转存记录摘要，savedAsId 标识本人的记录，shareId 标识原分享。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export interface DriveSavedAsRecord {
+  savedAsId: string
+  shareId: string
+  shareUrl: string
+  title?: string
+  updatedAt?: string
+  hasRestored?: boolean
+  hasSubscribed?: boolean
+  hasUpdates?: boolean
+}
+
+/**
+ * 转存记录详情，未读状态按服务端提供的时间判断。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export interface DriveSavedAsDetail extends DriveSavedAsRecord {
+  sharerName?: string
+  status?: string
+  createdAt?: string
+  reviewedAt?: string
+  unread?: boolean
+}
+
+/**
+ * 已转存文件事件不返回 savedAsId。有文件信息时，使用 file.fileId 定位个人云盘文件。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export interface DriveSavedAsFileEvent {
+  createdAt?: string
+  file?: DriveFile
+}
+
+/**
+ * 转存记录、有更新和已转存文件使用独立游标。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export interface XunleiDriveSavedAs {
+  /** 需要 drive.savedAs.read。files 视图返回文件事件。 */
+  list(options: DrivePageOptions & { view: 'files' }): Promise<DrivePage<DriveSavedAsFileEvent>>
+  /** 需要 drive.savedAs.read。records（默认）和 updated 均返回含 savedAsId 的记录，updated 只查有更新的记录。 */
+  list(options?: DrivePageOptions & { view?: 'records' | 'updated' }): Promise<DrivePage<DriveSavedAsRecord>>
+  /** 需要 drive.savedAs.read。按原分享的 shareId 查询转存记录详情。 */
+  detail(options: { shareId: string }): Promise<DriveSavedAsDetail>
+  /** 需要 drive.savedAs.remove。只清理转存记录，保留云文件和原分享。 */
+  remove(options: { savedAsIds: string[] }): Promise<void>
+}
+
+/**
+ * 上传状态，完成和失败会结束本次等待。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export type DriveUploadState = 'wait' | 'running' | 'pause' | 'done' | 'error'
+
+/**
+ * 本机上传任务摘要。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export interface DriveUpload {
+  uploadId: string
+  parentUploadId?: string
+  name: string
+  isDirectory: boolean
+  state: DriveUploadState
+  /** 字节数。 */
+  size?: number
+  /** 上传百分比，完成时为 100。 */
+  progress?: number
+  /** 上传速度，单位 MiB/s。 */
+  speed?: number
+}
+
+/**
+ * 上传详情仅公开云端位置，目录任务可包含子项错误。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export interface DriveUploadDetail extends DriveUpload {
+  uploadedSize: number | null
+  totalCount?: number
+  uploadedCount?: number
+  cloudFileId?: string
+  cloudFullPath?: string
+  createdAt?: string
+  completedAt?: string
+  errorMessage?: string
+  fileErrors?: { message: string }[]
+}
+
+/**
+ * 默认查询上传中页签。传入目录任务 ID 可查询本机子任务。要查看云端目录层级和空文件夹，请使用 drive.files.list。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export interface DriveUploadListOptions extends DrivePageOptions {
+  uploadId?: string
+  /** 选择上传中或已完成页签。单项任务状态由返回值中的 state 表示。 */
+  status?: 'uploading' | 'uploaded'
+}
+
+/**
+ * 省略 sources 时由用户在宿主选择文件或目录，默认选文件。
+ * sources 每批只能传沙盒相对路径或已授权的外部引用，两者不能混用。不接受本机绝对路径。
+ * 省略 targetDirId 或传入空字符串时，上传到个人云盘根目录。
+ * 不支持向超级保险箱上传。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export type DriveUploadCreateOptions = Partial<DriveTarget> &
+  ({ kind?: 'file' | 'directory'; sources?: never } | { sources: string[] | ExternalEntryRef[]; kind?: never })
+
+/**
+ * 上传任务可按 ID 选择，也可明确指定全部适用的任务。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export type DriveUploadSelection = { uploadIds: string[]; all?: never } | { all: true; uploadIds?: never }
+
+/**
+ * 清理已完成记录时默认保留文件，仅指定记录可同时把关联文件移入回收站。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export type DriveUploadRemoveOptions =
+  | { uploadIds: string[]; all?: never; fileAction?: 'keep' | 'trash' | 'deletePermanently' }
+  | { all: true; uploadIds?: never; fileAction?: 'keep' | 'deletePermanently' }
+
+/**
+ * 单次等待的超时时间，单位为秒。默认 60 秒，超时只结束等待。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export interface DriveWatchOptions {
+  timeout?: number
+}
+
+/**
+ * 查询和控制当前账号在本机的云盘上传任务。已识别的保险箱任务不予展示或控制。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export interface XunleiDriveUploads {
+  /** 需要 drive.uploads.create，仅包内主页面可调用，无需窗口聚焦。沙盒路径和已授权的外部引用须分批上传，均无需再次确认。外部引用还需 files.read 或 files.read-write。省略 sources 时打开选择器。 */
+  create(options?: DriveUploadCreateOptions): Promise<{ uploadIds: string[] }>
+  /** 需要 drive.uploads.read。按上传中或已完成页签查询，单条任务的状态见返回值中的 state。 */
+  list(options?: DriveUploadListOptions): Promise<DrivePage<DriveUpload>>
+  /** 需要 drive.uploads.read。立即查询单项状态和云端位置。 */
+  detail(options: { uploadId: string }): Promise<DriveUploadDetail>
+  /** 需要 drive.uploads.read。等待完成或失败，只返回一次结果。 */
+  watch(options: DriveWatchOptions & { uploadId: string }): Promise<DriveUploadDetail & { state: 'done' | 'error' }>
+  /** 需要 drive.uploads.manage。暂停上传。 */
+  pause(options: DriveUploadSelection): Promise<void>
+  /** 需要 drive.uploads.manage。继续已暂停任务、启动等待任务或重试失败任务。 */
+  resume(options: DriveUploadSelection): Promise<void>
+  /** 需要 drive.uploads.manage。取消未完成的任务。 */
+  cancel(options: DriveUploadSelection): Promise<void>
+  /** 需要 drive.uploads.manage。处置关联文件时还需 drive.files.trash 或 drive.files.deletePermanently。 */
+  remove(options: DriveUploadRemoveOptions): Promise<void>
+}
+
+/**
+ * 云添加状态，完成和失败会结束本次等待。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export type DriveCloudAddState = 'wait' | 'running' | 'done' | 'error'
+
+/**
+ * 云添加任务摘要。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export interface DriveCloudAdd {
+  cloudAddId: string
+  name: string
+  state: DriveCloudAddState
+  progress?: number
+  size?: number
+}
+
+/**
+ * 云添加父任务详情，失败时按可用信息返回任务错误。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export interface DriveCloudAddDetail extends DriveCloudAdd {
+  createdAt?: string
+  updatedAt?: string
+  errorMessage?: string
+}
+
+/**
+ * 按客户端页签查询，默认 all（全部记录）。adding（添加中）包含等待、运行和失败的任务。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export interface DriveCloudAddListOptions extends DrivePageOptions {
+  status?: 'all' | 'adding'
+  /** 按更新时间排序，默认降序。 */
+  order?: 'asc' | 'desc'
+}
+
+/**
+ * 每批最多 10 个不同的下载链接，仅单链接可命名。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export interface DriveCloudAddCreateOptions extends Partial<DriveTarget> {
+  urls: string[]
+  name?: string
+}
+
+/**
+ * 直接将下载链接对应的资源添加到云盘。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export interface XunleiDriveCloudAdd {
+  /** 需要 drive.cloudAdd.create。禁止包含账号密码的 FTP 或 FTPS 链接。 */
+  create(options: DriveCloudAddCreateOptions): Promise<{ cloudAddIds: string[] }>
+  /** 需要 drive.cloudAdd.read。按页签读取任务，单条任务的状态见返回值中的 state。 */
+  list(options?: DriveCloudAddListOptions): Promise<DrivePage<DriveCloudAdd>>
+  /** 需要 drive.cloudAdd.read。立即查询单个任务的状态和失败原因。 */
+  detail(options: { cloudAddId: string }): Promise<DriveCloudAddDetail>
+  /** 需要 drive.cloudAdd.read。等待完成或失败，只返回一次结果。 */
+  watch(options: DriveWatchOptions & { cloudAddId: string }): Promise<DriveCloudAddDetail & { state: 'done' | 'error' }>
+  /** 需要 drive.cloudAdd.remove。默认只清记录，永久删除关联文件还需 drive.files.deletePermanently。 */
+  remove(options: { cloudAddIds: string[]; fileAction?: 'keep' | 'deletePermanently' }): Promise<void>
+}
+
+/**
+ * 当前登录账号的云盘能力，每次调用都校验所需权限。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export interface XunleiDrive {
+  files: XunleiDriveFiles
+  shares: XunleiDriveShares
+  shareLinks: XunleiDriveShareLinks
+  savedAs: XunleiDriveSavedAs
+  uploads: XunleiDriveUploads
+  cloudAdd: XunleiDriveCloudAdd
+}
+
+/**
+ * 事件脚本不可定位云盘文件或创建上传任务，下载时只能使用默认目录或传入 path。
+ * @since 迅雷客户端 >= 25.1.90
+ */
+export interface XunleiScriptDrive extends Omit<XunleiDrive, 'files' | 'uploads'> {
+  files: Omit<XunleiDriveFiles, 'download' | 'locate'> & {
+    download(options: Extract<DriveDownloadOptions, { destination?: never }>): Promise<{ taskIds: string[] }>
+  }
+  uploads: Omit<XunleiDriveUploads, 'create'>
+}
+
 export interface Xunlei {
   /**
    * 迅雷账号和超级会员收银台，仅包内主页面可用。
    * @since 迅雷客户端 >= 25.1.80
    */
   account: XunleiAccount
+  /**
+   * 云盘文件、分享、转存、上传和云添加。调用前检查旧宿主是否提供该方法。
+   * @since 迅雷客户端 >= 25.1.90
+   */
+  drive: XunleiDrive
+  /**
+   * 私有沙盒与用户授权的外部文件和目录，仅包内主页面可用。
+   * @since 迅雷客户端 >= 25.1.90
+   */
+  files: XunleiFiles
   /** 微应用信息（只读）。 */
   info: XunleiInfo
   /**

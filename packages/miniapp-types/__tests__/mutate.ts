@@ -8,7 +8,7 @@ export async function checkMutateError({ task }: OnErrorContext, newUrl: string,
     }
     await task.continue()
     // @ts-expect-error 任务组没有独立请求，必须修改子任务。
-    task.meta.req
+    void task.meta.req
     return
   }
   const req = task.meta.req
@@ -22,7 +22,7 @@ export async function checkMutateError({ task }: OnErrorContext, newUrl: string,
 
   const url: string = req.url
   // @ts-expect-error Error events do not expose extra, even after setting headers.
-  req.extra?.header?.Authorization
+  void req.extra?.header?.Authorization
   // @ts-expect-error Request data must be changed through methods.
   req.url = newUrl
   // @ts-expect-error Task request extras cannot be accessed or assigned.
@@ -30,7 +30,7 @@ export async function checkMutateError({ task }: OnErrorContext, newUrl: string,
   // @ts-expect-error Labels must be changed through methods.
   req.labels!.retry = '2'
   // @ts-expect-error Request operations are mounted on meta.req.
-  task.req
+  void task.req
   // @ts-expect-error The former task-level mutation API is removed.
   task.setUrl(newUrl)
   // @ts-expect-error Wholesale extra replacement is removed.
@@ -81,9 +81,9 @@ export async function checkMutateEvents(resolve: OnResolveContext, start: OnStar
   await start.task.meta.req.delLabel('retry')
   await start.task.meta.req.putHeader('Authorization', 'token')
   // @ts-expect-error Start events do not expose request extras.
-  start.task.meta.req.extra
+  void start.task.meta.req.extra
   // @ts-expect-error Completed tasks do not expose request extras.
-  done.task.meta.req.extra
+  void done.task.meta.req.extra
   // @ts-expect-error Only an error task can continue.
   start.task.continue()
   // @ts-expect-error Completed tasks have no mutation methods.
