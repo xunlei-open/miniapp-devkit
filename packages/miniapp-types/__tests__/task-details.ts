@@ -10,13 +10,13 @@ import type {
 
 export function checkTaskDetails(task: Task, group: TaskGroup, ctx: OnResolveContext) {
   // @ts-expect-error Task details do not return request extras.
-  task.meta.req.extra
+  void task.meta.req.extra
   // @ts-expect-error Task details do not return download extras.
-  task.meta.opts.extra
+  void task.meta.opts.extra
   // @ts-expect-error Group children use the same task detail metadata.
-  group.children[0]!.meta.req.extra
+  void group.children[0]!.meta.req.extra
   // @ts-expect-error Group children use the same task detail metadata.
-  group.children[0]!.meta.opts.extra
+  void group.children[0]!.meta.opts.extra
 
   const input: TaskCreateInput = {
     req: { url: task.meta.req.url, extra: { header: { Referer: 'https://example.com' } } },
@@ -24,7 +24,7 @@ export function checkTaskDetails(task: Task, group: TaskGroup, ctx: OnResolveCon
   }
   const groupInput: TaskCreateGroupInput = { name: 'downloads', tasks: [input], opts: input.opts }
   ctx.res = { files: [{ name: 'app.zip', path: '', size: 0, req: input.req }] }
-  ctx.req.extra
+  void ctx.req.extra
   return groupInput
 }
 
