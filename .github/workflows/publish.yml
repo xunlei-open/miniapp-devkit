@@ -6,6 +6,12 @@ on:
       - 'v*-beta*'
   release:
     types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to publish or retry (e.g. v1.3.1 or v1.3.1)'
+        required: true
+        type: string
 
 permissions: {}
 
@@ -17,7 +23,8 @@ jobs:
   prepare:
     if: >-
       (github.event_name == 'push' && github.event.deleted == false) ||
-      (github.event_name == 'release' && github.event.release.prerelease == false)
+      (github.event_name == 'release' && github.event.release.prerelease == false) ||
+      github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -26,12 +33,39 @@ jobs:
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
       dist-tag: ${{ steps.validate.outputs.dist-tag }}
       version: ${{ steps.validate.outputs.version }}
+      ref: ${{ steps.target.outputs.ref }}
 
     steps:
+      - name: Select release tag
+        id: target
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          MANUAL_TAG: ${{ inputs.tag }}
+          RELEASE_TAG: ${{ github.event.release.tag_name || github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if [[ "$EVENT_NAME" == workflow_dispatch ]]; then
+            RELEASE_TAG="$MANUAL_TAG"
+            if [[ "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-beta(\.(0|[1-9][0-9]*))?$ ]]; then
+              EVENT_NAME=push
+            elif [[ "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+              gh release view "$RELEASE_TAG" --json tagName,isDraft,isPrerelease |
+                jq -e --arg tag "$RELEASE_TAG" '.tagName == $tag and .isDraft == false and .isPrerelease == false' > /dev/null
+              EVENT_NAME=release
+            else
+              echo "Invalid release tag: $RELEASE_TAG"
+              exit 1
+            fi
+          fi
+          echo "ref=refs/tags/$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          echo "event-name=$EVENT_NAME" >> "$GITHUB_OUTPUT"
+
       - name: Check out release
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.release.tag_name || github.ref }}
+          ref: ${{ steps.target.outputs.ref }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -52,8 +86,8 @@ jobs:
       - name: Validate release tag and source commit
         id: validate
         env:
-          RELEASE_TAG: ${{ github.event.release.tag_name || github.ref_name }}
-          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_TAG: ${{ steps.target.outputs.tag }}
+          EVENT_NAME: ${{ steps.target.outputs.event-name }}
         run: bash .github/scripts/validate-release.sh
 
       - name: Verify packages
@@ -83,7 +117,7 @@ jobs:
       - name: Check out release
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.release.tag_name || github.ref }}
+          ref: ${{ needs.prepare.outputs.ref }}
           persist-credentials: false
 
       - name: Set up Node.js
