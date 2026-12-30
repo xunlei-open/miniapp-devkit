@@ -1612,7 +1612,13 @@ export interface XunleiDriveShareLinks {
 export interface DriveSavedAsRecord {
   savedAsId: string
   shareId: string
+  /** 原分享地址，不含提取码或其他查询参数。 */
   shareUrl: string
+  /**
+   * 原分享的提取码，转存记录、有更新的记录及记录详情在服务提供时返回。
+   * @since 迅雷客户端 >= 25.1.90
+   */
+  passcode?: string
   title?: string
   updatedAt?: string
   hasRestored?: boolean

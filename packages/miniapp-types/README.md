@@ -129,7 +129,9 @@ if (item) {
 
 查询转存记录详情传入原分享 ID，例如 `savedAs.detail({ shareId: record.shareId })`。清理记录传入转存记录 ID，例如 `savedAs.remove({ savedAsIds: [record.savedAsId] })`。`records`（默认）和 `updated` 视图都返回这两个 ID。
 
-`savedAs.list({ view: 'files' })` 返回已转存文件事件，不返回 `savedAsId`。有文件信息时，可用 `event.file.fileId` 定位个人云盘中的文件。
+持有 `drive.savedAs.read` 权限时，`records`、`updated` 和 `savedAs.detail` 还会返回原分享地址 `shareUrl` 和可用的提取码 `passcode`。要浏览原分享，需声明 `drive.shareLinks.read` 并调用 `shareLinks.list({ shareUrl: record.shareUrl, passcode: record.passcode })`。
+
+`savedAs.list({ view: 'files' })` 返回已转存文件事件，不返回 `savedAsId` 或 `passcode`。有文件信息时，可用 `event.file.fileId` 定位个人云盘中的文件。
 
 ### 上传和云添加任务
 

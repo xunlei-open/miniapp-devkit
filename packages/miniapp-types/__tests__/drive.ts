@@ -171,7 +171,9 @@ export async function checkDriveShares() {
   const id: string | undefined = events.items[0]?.file?.fileId
   const record = updated.items[0] ?? records.items[0]
   if (record) {
-    await savedAs.detail({ shareId: record.shareId })
+    const saved = await savedAs.detail({ shareId: record.shareId })
+    await shareLinks.list({ shareUrl: record.shareUrl, passcode: record.passcode })
+    await shareLinks.detail({ shareId: saved.shareId, passcode: saved.passcode })
     // @ts-expect-error 记录 ID 用于清理，详情按分享 ID 查询。
     await savedAs.detail({ savedAsId: record.savedAsId })
     await savedAs.remove({ savedAsIds: [record.savedAsId] })
@@ -186,6 +188,8 @@ export async function checkDriveShares() {
   void records.items[0]?.file
   // @ts-expect-error files 视图不返回转存记录 ID。
   void events.items[0]?.savedAsId
+  // @ts-expect-error 已转存文件事件不返回原分享提取码。
+  void events.items[0]?.passcode
   // @ts-expect-error 清理转存记录不能处置文件。
   await savedAs.remove({ savedAsIds: ['S1'], fileAction: 'trash' })
 }
